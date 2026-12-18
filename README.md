@@ -22,8 +22,31 @@
 ## Install
 
 1. Download **Macustomize.zip** from the [latest release](../../releases/latest) and open it.
-2. Drag **Macustomize** into your **Applications** folder and open it.
-3. The first time, macOS says it can't verify the app (it isn't from the App Store or a paid Apple developer account). Click **Done**, then go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway** next to Macustomize. You only do this once.
+2. Drag **Macustomize** into your **Applications** folder.
+3. Open it. The first time, macOS shows a warning (see below). That's expected.
+
+### "Apple could not verify Macustomize is free of malware"
+
+**Macustomize is safe.** macOS shows this for every app that isn't from the App Store or a paid Apple developer account. Macustomize is free and made without one, so Apple hasn't checked it. The full source code is right here for anyone to read.
+
+To open it, once:
+
+1. In the warning, click **Done**. Don't click Move to Trash.
+2. Open **System Settings** › **Privacy & Security**.
+3. Scroll to the bottom. Next to *"Macustomize" was blocked to protect your Mac*, click **Open Anyway**.
+4. Click **Open Anyway** again and enter your password or use Touch ID.
+
+That's it: from now on it opens like any other app, and a short welcome guide helps you set it up.
+
+<details>
+<summary>Prefer Terminal?</summary>
+
+After moving the app to Applications, run this once, then open it normally:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Macustomize.app
+```
+</details>
 
 Macustomize lives in the menu bar (the icon with the three sliders). Click it for Settings.
 
