@@ -15,6 +15,7 @@
 - **Corner stash.** Rest the pointer in the top-left corner and click the little Stash tab, or drag a file to the corner: a pocket for files you want to keep (copies go to Documents › Stash).
 - **Clipboard history.** The text you copy, ready to copy again. Anything a password manager marks as secret is skipped.
 - **Live activities.** Charging animation, battery, AirPods and Bluetooth connections, AirDrop arrivals, screenshots.
+- **Easy to start.** A short welcome guide on first launch helps you pick a look, the features you want and how the island opens.
 - **Your settings everywhere.** Settings sync through iCloud Drive to every Mac signed in to your Apple ID. No account to make.
 - **Light on your Mac.** Usually well under 2% CPU.
 

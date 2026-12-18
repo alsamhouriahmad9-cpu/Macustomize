@@ -419,6 +419,14 @@ final class NotchController {
         settingsWindow.show()
     }
 
+    private lazy var welcomeWindow = WelcomeWindowController(settings: settings, island: model) { [weak self] in
+        self?.openSettings()
+    }
+
+    func openWelcome() {
+        welcomeWindow.show()
+    }
+
     func willQuit() {
         focus.prepareForQuit()
         if focusShortcutOn { ShortcutsRunner.run(settings.data.shortcutOnFocusEnd) }

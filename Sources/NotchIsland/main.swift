@@ -27,10 +27,27 @@ MainActor.assumeIsolated { controller?.reposition() }
         let prefs = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         prefs.target = self
         menu.addItem(prefs)
+        let guide = NSMenuItem(title: "Welcome Guide…", action: #selector(openWelcome), keyEquivalent: "")
+        guide.target = self
+        menu.addItem(guide)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Macustomize", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         statusItem = item
+
+        // First launch ever: a short guide to set it up, which also shows the app did open
+        // (on a full menu bar its icon can hide behind the notch).
+        if !UserDefaults.standard.bool(forKey: "welcomed") {
+            UserDefaults.standard.set(true, forKey: "welcomed")
+            controller.openWelcome()
+        }
+    }
+
+    /// Opening the app again (Finder, Launchpad, Spotlight) while it runs shows Settings,
+    /// since it has no window or Dock icon of its own.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        controller?.openSettings()
+        return true
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -39,6 +56,10 @@ MainActor.assumeIsolated { controller?.reposition() }
 
     @objc private func openSettings() {
         controller?.openSettings()
+    }
+
+    @objc private func openWelcome() {
+        controller?.openWelcome()
     }
 }
 MainActor.assumeIsolated {
