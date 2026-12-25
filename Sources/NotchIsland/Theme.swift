@@ -7,6 +7,7 @@ struct Theme {
     var card: Color       // background of small cards and chips
     var rounded: Bool
     var neon = false
+    var led = false // the light comes from the song or your glow color, so the trackpad controls use it too
     var aura: [Color] = [] // Neon: the light around the island, from the song or your glow color
 
     static let cozy = Theme(

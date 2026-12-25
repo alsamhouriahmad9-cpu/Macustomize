@@ -120,6 +120,7 @@ struct DoodleInk: View {
     let strokes: [[CGPoint]]
     var fit = false
     var width: CGFloat = 4
+    var colors = Color.neonTrio
     /// The trackpad's width when its height is 1.
     static let aspect: CGFloat = 1.6
 
@@ -147,7 +148,7 @@ struct DoodleInk: View {
                 }
             }
             let line = StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round)
-            let light = GraphicsContext.Shading.linearGradient(Gradient(colors: Color.neonTrio), startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height))
+            let light = GraphicsContext.Shading.linearGradient(Gradient(colors: colors), startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height))
             ctx.drawLayer { glow in
                 glow.addFilter(.blur(radius: width * 1.4))
                 glow.stroke(path, with: light, style: line)

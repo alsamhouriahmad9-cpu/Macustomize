@@ -48,7 +48,7 @@ struct IslandView: View {
         let glow: Color? = {
             switch settings.data.glowMode {
             case .theme: return theme.glow
-            case .artwork: return player.accent
+            case .artwork: return theme.led ? theme.aura.dropFirst().first ?? player.accent : player.accent
             case .custom: return Settings.color(settings.data.glowColor)
             case .off: return nil
             }
@@ -87,7 +87,7 @@ struct IslandView: View {
                 }
                 .overlay {
                     if let edge = model.edge {
-                        EdgeAura(shape: shape, colors: edge.colors).transition(.opacity)
+                        EdgeAura(shape: shape, colors: edge.colors(in: theme)).transition(.opacity)
                     } else if theme.neon, let colors = rim(theme, open: open) {
                         EdgeAura(shape: shape, colors: colors, fill: false, strength: open ? 0.9 : 0.6).transition(.opacity)
                     }
@@ -120,6 +120,7 @@ struct IslandView: View {
         .animation(.spring(response: 0.42, dampingFraction: 0.74), value: open)
         .animation(.spring(response: 0.38, dampingFraction: 0.78), value: size)
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: model.peek)
+        .animation(.easeInOut(duration: 0.8), value: player.palette) // one song's light melts into the next
     }
 }
 
@@ -129,8 +130,12 @@ extension IslandView {
         guard theme.neon else { return theme }
         var t = theme
         switch settings.data.glowMode {
-        case .artwork: t.aura = player.track == nil ? Color.neonTrio : Color.aura(from: player.accent)
-        case .custom: t.aura = Color.aura(from: Settings.color(settings.data.glowColor))
+        case .artwork:
+            t.led = player.track != nil
+            t.aura = t.led ? player.palette : Color.neonTrio
+        case .custom:
+            t.led = true
+            t.aura = Color.aura(from: Settings.color(settings.data.glowColor))
         case .theme, .off: break
         }
         return t
@@ -140,7 +145,8 @@ extension IslandView {
     private func rim(_ theme: Theme, open: Bool) -> [Color]? {
         if open { return settings.data.glowMode == .off ? nil : theme.aura }
         switch model.activity(player) {
-        case .none: return nil
+        case .none: return model.showsClock(.none) ? theme.aura : nil
+        case .peek where model.peek?.icon == "music.note": return theme.aura
         case .peek: return Color.aura(from: model.peek?.tint ?? .white)
         case .recording: return EdgeAction.record.colors
         case .charging: return Color.aura(from: .green)
@@ -159,10 +165,12 @@ struct CollapsedView: View {
     @ObservedObject var battery: BatteryMonitor
     @ObservedObject var settings: Settings
     @ObservedObject var focus: FocusTimer
+    @Environment(\.theme) private var theme
 
     var body: some View {
-        let ear = model.earWidth - 6
         let activity = model.activity(player)
+        let clock = model.showsClock(activity)
+        let ear = (activity == .none ? 0 : model.earWidth) - 6
         let phaseColor = focus.phase.isBreak ? settings.breakColor : settings.focusColor
 
         if let edge = model.edge {
@@ -200,9 +208,12 @@ struct CollapsedView: View {
                     EmptyView()
                 }
             }
-            .frame(width: ear, height: model.notchSize.height)
+            .frame(width: max(0, ear), height: model.notchSize.height)
+            if clock { DigitalClock().frame(width: IslandModel.clockWidth) }
 
             Spacer(minLength: 0)
+
+            if clock { ClockDate().frame(width: IslandModel.clockWidth) }
 
             Group {
                 switch activity {
@@ -226,16 +237,17 @@ struct CollapsedView: View {
                         .font(.system(size: 12, weight: .semibold).monospacedDigit())
                         .foregroundStyle(phaseColor)
                 case .music:
-                    MusicBars(playing: true, color: settings.accent(artwork: player.accent), fps: settings.animationFPS)
+                    MusicBars(playing: true, color: theme.neon && settings.data.accentMode == .artwork ? theme.aura.first ?? .white : settings.accent(artwork: player.accent), fps: settings.animationFPS)
                 case .none, .peek:
                     EmptyView()
                 }
             }
             .lineLimit(1)
             .minimumScaleFactor(0.6)
-            .frame(width: ear, height: model.notchSize.height)
+            .frame(width: max(0, ear), height: model.notchSize.height)
         }
-        .padding(.horizontal, 3)
+        .frame(height: model.notchSize.height)
+        .padding(.horizontal, activity == .none ? 6 : 3)
         }
     }
 }
@@ -668,7 +680,7 @@ struct NowPlayingCard: View {
                         .overlay {
                             if theme.neon { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(theme.light, lineWidth: 1.5) }
                         }
-                        .shadow(color: accent.opacity(theme.neon ? 0.65 : 0.4), radius: 12)
+                        .shadow(color: theme.neon ? (theme.aura.dropFirst().first ?? accent).opacity(0.65) : accent.opacity(0.4), radius: 12)
                 }
                 .buttonStyle(PressStyle())
                 .help(track.source == NowPlayingMonitor.spotify ? "Open Spotify" : "Go to this video")

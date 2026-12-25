@@ -52,6 +52,7 @@ final class NowPlayingMonitor: ObservableObject {
     @Published private(set) var track: TrackInfo?
     @Published private(set) var artwork: NSImage?
     @Published private(set) var accent: Color = .white
+    @Published private(set) var palette = Color.neonTrio // the Neon look's light for this song
 
     var isPlaying: Bool { track?.playing ?? false }
 
@@ -245,6 +246,13 @@ final class NowPlayingMonitor: ObservableObject {
         artwork = nil
         accent = .white
         loadArtwork(for: t, key: key)
+        // The last song's light stays until the new cover is in; if none comes, the song gets its own.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.artKey == key, self.artwork == nil else { return }
+                self.palette = Palette.of(nil, song: "\(t.title)|\(t.artist)")
+            }
+        }
     }
 
     private func loadArtwork(for t: TrackInfo, key: String) {
@@ -254,6 +262,7 @@ final class NowPlayingMonitor: ObservableObject {
                     guard let self, self.artKey == key, let data, let img = NSImage(data: data) else { return }
                     self.artwork = img
                     self.accent = Color(nsColor: img.accentColor)
+                    self.palette = Palette.of(img, song: "\(t.title)|\(t.artist)")
                 }
             }
         }

@@ -141,6 +141,20 @@ final class IslandModel: ObservableObject {
     }
 
     /// Width of each side of a live activity. Compact keeps more of the menu bar free.
+    /// The clock's share of each side: the time on the left, the date on the right.
+    static let clockWidth: CGFloat = 55
+    func showsClock(_ a: Activity) -> Bool {
+        switch a {
+        case .none: return settings.data.notchClock != .off
+        case .music: return settings.data.notchClock == .always
+        default: return false
+        }
+    }
+    /// How far the closed notch reaches out on each side.
+    func ear(_ a: Activity) -> CGFloat {
+        let clock = showsClock(a) ? Self.clockWidth : 0
+        return a == .none ? (clock > 0 ? clock + 10 : 0) : earWidth + clock
+    }
     var earWidth: CGFloat { notchSize.height + (settings.data.compactActivities ? 2 : 14) }
 
     /// Width needed to fit the tabs and icons beside the camera.
@@ -173,8 +187,9 @@ final class IslandModel: ObservableObject {
             return CGSize(width: w, height: notchSize.height + 44)
         }
         var h = notchSize.height
-        if activity(player) != .none {
-            w += 2 * earWidth // "ears" on each side of the notch
+        let now = activity(player)
+        if ear(now) > 0 {
+            w += 2 * ear(now) // "ears" on each side of the notch
             // Neon's outline needs to clear the camera housing, which would hide half the line.
             if settings.data.theme == .neon { h += 1.5 }
         }

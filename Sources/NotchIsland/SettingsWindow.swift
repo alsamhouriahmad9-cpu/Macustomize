@@ -88,9 +88,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 @MainActor
 final class SettingsNav: ObservableObject {
     enum Page: String, CaseIterable, Identifiable {
-        case general, appearance, widgets, keyboard, focus, spotify, screenshots, shelf, clipboard, activities, tools, about
+        case general, appearance, widgets, keyboard, focus, spotify, screenshots, shelf, clipboard, activities, tools, dock, about
         /// What the sidebar shows; the others are folded into these.
-        static let sidebar: [Page] = [.general, .appearance, .widgets, .spotify, .focus, .tools]
+        static let sidebar: [Page] = [.general, .appearance, .widgets, .dock, .spotify, .focus, .tools]
         var id: String { rawValue }
 
         var title: String {
@@ -98,6 +98,7 @@ final class SettingsNav: ObservableObject {
             case .general: return "General"
             case .appearance: return "Look"
             case .tools: return "Tools"
+            case .dock: return "Dock"
             case .widgets: return "Island"
             case .focus: return "Focus"
             case .spotify: return "Music"
@@ -122,6 +123,7 @@ final class SettingsNav: ObservableObject {
             case .screenshots: return "camera.viewfinder"
             case .clipboard: return "list.clipboard.fill"
             case .tools: return "wrench.and.screwdriver.fill"
+            case .dock: return "dock.rectangle"
             case .activities: return "waveform"
             case .about: return "info.circle.fill"
             }
@@ -139,6 +141,7 @@ final class SettingsNav: ObservableObject {
             case .screenshots: return .purple
             case .clipboard: return .teal
             case .tools: return .indigo
+            case .dock: return .cyan
             case .activities: return .pink
             case .about: return .secondary
             }
@@ -232,6 +235,8 @@ struct SettingEntry: Identifiable {
     static let all: [SettingEntry] = [
         .init(title: "Automatic timing", page: .spotify, part: "Lyrics", keywords: "lyrics delay sync learn auto"),
         .init(title: "Other apps (YouTube app, Netflix, podcasts…)", page: .spotify, part: "Players", keywords: "youtube app web app netflix podcasts now playing other"),
+        .init(title: "Dock", page: .dock, part: "Dock", keywords: "dock taskbar hide recent apps gap space spacer autohide delay"),
+        .init(title: "Time on the notch", page: .widgets, part: "On the closed notch", keywords: "clock time digital date hour closed notch"),
         .init(title: "Draw to open", page: .tools, part: "Draw to open", keywords: "draw drawing shape gesture letter doodle sketch trackpad open launch app option key"),
         .init(title: "Trackpad edges", page: .tools, part: "Trackpad edges", keywords: "brightness volume slider dimmer trackpad touchpad gesture buttons command key tools copy text ocr qr record color picker speakers awake dark lock shortcut app"),
         .init(title: "Corner stash", page: .widgets, part: "Corner stash", keywords: "stash corner pocket files drop keep top left"),
@@ -474,6 +479,7 @@ struct SettingsView: View {
         case .spotify:
             MusicExtras(settings: settings, player: player)
             SpotifyPage(settings: settings, player: player, draft: draft)
+        case .dock: DockPage()
         case .tools:
             part("Trackpad edges", "rectangle.and.hand.point.up.left.fill")
             EdgesPage(settings: settings)
@@ -497,6 +503,7 @@ struct SettingsView: View {
         case .appearance: AppearancePage(settings: settings)
         case .widgets: WidgetsPage(settings: settings, recent: recent)
         case .focus: FocusPage(settings: settings, focus: focus)
+        case .dock: DockPage()
         case .shelf: ShelfPage(settings: settings)
         case .keyboard: KeyboardPage(settings: settings, recorder: nav.recorder)
         case .screenshots: ScreenshotsPage(settings: settings)
@@ -1444,6 +1451,47 @@ private struct ShelfPage: View {
     }
 }
 
+/// The Dock's settings, read again after each change.
+@MainActor
+private final class DockState: ObservableObject {
+    @Published var hidesRecents = false
+    @Published var autoHides = false
+    @Published var instant = false
+    @Published var gaps = 0
+    init() { read() }
+    func read() {
+        hidesRecents = DockTuner.hidesRecents
+        autoHides = DockTuner.autoHides
+        instant = DockTuner.instant
+        gaps = DockTuner.gaps
+    }
+    func change(_ work: () -> Void) { work(); read() }
+}
+
+private struct DockPage: View {
+    @StateObject private var dock = DockState()
+
+    var body: some View {
+        Section {
+            Toggle("Hide recent apps", isOn: Binding(get: { dock.hidesRecents }, set: { on in dock.change { DockTuner.hidesRecents = on } }))
+            LabeledContent("Gaps between apps") {
+                HStack {
+                    Text("\(dock.gaps)").foregroundStyle(.secondary)
+                    Button("Add a gap") { dock.change { DockTuner.addGap() } }
+                    Button("Remove all") { dock.change { DockTuner.removeGaps() } }.disabled(dock.gaps == 0)
+                }
+            }
+            Toggle("Hide the Dock when it's not in use", isOn: Binding(get: { dock.autoHides }, set: { on in dock.change { DockTuner.autoHides = on } }))
+            Toggle("Show and hide it instantly", isOn: Binding(get: { dock.instant }, set: { on in dock.change { DockTuner.instant = on } }))
+        } header: {
+            Text("Tune-up")
+        } footer: {
+            Hint("These are the Dock's own settings, so they stay even without Macustomize. Each change restarts the Dock, which takes about a second. A new gap appears at the end: drag it where you want it, or drag it off to remove it.")
+        }
+        .onAppear { dock.read() }
+    }
+}
+
 private struct DoodlesPage: View {
     @ObservedObject var settings: Settings
     @ObservedObject private var lesson = DoodleLesson.shared
@@ -1680,6 +1728,9 @@ private struct ActivitiesPage: View {
                 Toggle("Music: album art and sound bars", isOn: $settings.data.musicActivity)
                 Toggle("Focus timer: progress ring and time left", isOn: $settings.data.focusActivity)
                 Toggle("Charging: bolt and battery level", isOn: $settings.data.chargingActivity)
+                Picker("Digital time and date", selection: $settings.data.notchClock) {
+                    ForEach(NotchClock.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
                 Toggle("Compact (covers less of the menu bar)", isOn: $settings.data.compactActivities)
                 if settings.data.chargingActivity {
                     SliderRow(title: "Show charging for", value: $settings.data.chargingDuration,

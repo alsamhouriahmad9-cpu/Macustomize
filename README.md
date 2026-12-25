@@ -15,6 +15,8 @@
 - **Corner stash.** Rest the pointer in the top-left corner and click the little Stash tab, or drag a file to the corner: a pocket for files you want to keep (copies go to Documents › Stash).
 - **Trackpad edges** (newer than the 2.1 download; use install option 1). Hold a key (right ⌘, or one you pick) and slide the trackpad's left edge for brightness or the right edge for volume, or tap the top edge for the tools you choose, up to eight: copy text from anything on screen (or a QR code's link), screenshots, screen recording, a color picker, switching speakers, keeping the Mac awake, light/dark mode, locking, opening an app or running a shortcut.
 - **Draw to open** (also newer than 2.1). Hold right ⌥ (or a key you pick) and draw a shape on the trackpad to open the app you chose for it. Your drawing glows in the notch as you go.
+- **Digital time** (newer than 2.1). A glowing digital clock and the date on the closed notch, making way for the music when a song plays.
+- **Dock tune-up** (newer than 2.1). Gaps between apps, no recent apps, and instant hide and show.
 - **Clipboard history.** The text you copy, ready to copy again. Anything a password manager marks as secret is skipped.
 - **Live activities.** Charging animation, battery, AirPods and Bluetooth connections, AirDrop arrivals, screenshots.
 - **Easy to start.** A short welcome guide on first launch helps you pick a look, the features you want and how the island opens.

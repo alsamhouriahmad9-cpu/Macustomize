@@ -12,7 +12,15 @@ enum EdgeHUD: Equatable {
         case unknown(String)
     }
 
-    /// The light it gives off.
+    /// The light it gives off: the song's in Neon, else its own. Warnings always keep theirs.
+    func colors(in theme: Theme) -> [Color] {
+        switch self {
+        case .unavailable, .drawing(_, .unknown): return colors
+        default: return theme.neon && theme.led ? theme.aura : colors
+        }
+    }
+
+    /// Its own light.
     var colors: [Color] {
         switch self {
         case .brightness: return [Color(red: 1, green: 0.86, blue: 0.45), Color(red: 1, green: 0.45, blue: 0.55), Color(red: 0.65, green: 0.35, blue: 1)]
@@ -48,6 +56,8 @@ struct EdgeAura<S: Shape>: View {
 struct EdgeHUDView: View {
     let hud: EdgeHUD
     let notch: CGSize
+    @Environment(\.theme) private var theme
+    private var light: [Color] { hud.colors(in: theme) }
     /// How far it grows below the notch, and on each side of it.
     static func drop(_ hud: EdgeHUD) -> CGFloat { if case .drawing = hud { return 132 } else { return 70 } }
     static func side(_ hud: EdgeHUD, notch: CGFloat) -> CGFloat {
@@ -75,7 +85,7 @@ struct EdgeHUDView: View {
     private func drawing(_ strokes: [[CGPoint]], _ result: EdgeHUD.DrawingResult?) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 14) {
-                DoodleInk(strokes: strokes, fit: result != nil, width: result == nil ? 4 : 3.5)
+                DoodleInk(strokes: strokes, fit: result != nil, width: result == nil ? 4 : 3.5, colors: theme.neon && theme.led ? theme.aura : Color.neonTrio)
                     .frame(width: result == nil ? 146 : 84, height: result == nil ? 91 : 80)
                     .background { if result == nil { DotGrid() } }
                 if case .opens(let d) = result { arrow; icon(d) }
@@ -99,7 +109,7 @@ struct EdgeHUDView: View {
 
     private func icon(_ d: Doodle) -> some View {
         Image(nsImage: d.icon).resizable().interpolation(.high).frame(width: 58, height: 58)
-            .shadow(color: Color.neonTrio[1].opacity(0.9), radius: 12)
+            .shadow(color: (light.dropFirst().first ?? .clear).opacity(0.9), radius: 12)
     }
 
     private func caption(_ result: EdgeHUD.DrawingResult?) -> String {
@@ -132,7 +142,7 @@ struct EdgeHUDView: View {
             HStack {
                 Image(systemName: icon)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(LinearGradient(colors: hud.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .foregroundStyle(LinearGradient(colors: light, startPoint: .topLeading, endPoint: .bottomTrailing))
                     .frame(width: 26, alignment: .leading)
                 Spacer()
                 Text("\(percent)")
@@ -140,7 +150,7 @@ struct EdgeHUDView: View {
                     .foregroundStyle(.white)
             }
             .frame(height: notch.height)
-            Ticks(percent: percent, colors: hud.colors)
+            Ticks(percent: percent, colors: light)
                 .frame(height: 34)
                 .padding(.top, 8)
             Text(name.uppercased())
@@ -213,20 +223,21 @@ struct EdgeHUDView: View {
 
     private func tile(_ tool: EdgeTool, on: Bool, active: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        let light = LinearGradient(colors: tool.action.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+        let shades = theme.neon && theme.led ? theme.aura : tool.action.colors
+        let light = LinearGradient(colors: shades, startPoint: .topLeading, endPoint: .bottomTrailing)
         return Group {
             if let icon = tool.appIcon {
                 Image(nsImage: icon).resizable().frame(width: 26, height: 26)
             } else {
                 Image(systemName: active && tool.action == .record ? "stop.fill" : tool.action.icon)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(light))
+                    .foregroundStyle(on ? AnyShapeStyle(theme.led ? (shades.dropFirst().first ?? .black).ink : .white) : AnyShapeStyle(light))
             }
         }
         .frame(maxWidth: .infinity).frame(height: 36)
         .background {
             if on {
-                shape.fill(light).shadow(color: (tool.action.colors.last ?? .clear).opacity(0.9), radius: 9)
+                shape.fill(light).shadow(color: (shades.last ?? .clear).opacity(0.9), radius: 9)
             } else {
                 shape.fill(LinearGradient(colors: [.white.opacity(0.13), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom))
             }

@@ -180,6 +180,7 @@ struct SettingsData: Codable, Equatable {
     var chargingDuration = 3.0
     var focusActivity = true
     var compactActivities = false
+    var notchClock = NotchClock.idle // a digital clock on the closed notch
 
     // Focus (study / break)
     var focusMinutes = 25.0
@@ -253,6 +254,11 @@ final class Settings: ObservableObject {
             if !UserDefaults.standard.bool(forKey: "migrated.v4") {
                 if data.expandedWidth < 560 { data.expandedWidth = 560 } // room for five tabs beside the notch
                 UserDefaults.standard.set(true, forKey: "migrated.v4")
+            }
+            // The clock makes way for the music, unless you choose "Always" again.
+            if !UserDefaults.standard.bool(forKey: "migrated.v8") {
+                if data.notchClock == .always { data.notchClock = .idle }
+                UserDefaults.standard.set(true, forKey: "migrated.v8")
             }
             // The new Neon look, once; Cozy and Classic are still in Settings › Look.
             if !UserDefaults.standard.bool(forKey: "migrated.v7") {
