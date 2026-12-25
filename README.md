@@ -13,7 +13,8 @@
 - **Focus timer.** A Pomodoro timer with focus and break colors, and optional ambient sounds (rain, fire, waves).
 - **Shelf.** Drag files onto the notch to keep them handy; drag them out again when you need them.
 - **Corner stash.** Rest the pointer in the top-left corner and click the little Stash tab, or drag a file to the corner: a pocket for files you want to keep (copies go to Documents › Stash).
-- **Trackpad edges.** Hold a key (right ⌘, or one you pick) and slide the trackpad's left edge for brightness or the right edge for volume, or tap the top edge for five tools you choose: copy text from anything on screen (or a QR code's link), screenshots, screen recording, a color picker, switching speakers, keeping the Mac awake, light/dark mode, locking, opening an app or running a shortcut.
+- **Trackpad edges** (newer than the 2.1 download; use install option 1). Hold a key (right ⌘, or one you pick) and slide the trackpad's left edge for brightness or the right edge for volume, or tap the top edge for the tools you choose, up to eight: copy text from anything on screen (or a QR code's link), screenshots, screen recording, a color picker, switching speakers, keeping the Mac awake, light/dark mode, locking, opening an app or running a shortcut.
+- **Draw to open** (also newer than 2.1). Hold right ⌥ (or a key you pick) and draw a shape on the trackpad to open the app you chose for it. Your drawing glows in the notch as you go.
 - **Clipboard history.** The text you copy, ready to copy again. Anything a password manager marks as secret is skipped.
 - **Live activities.** Charging animation, battery, AirPods and Bluetooth connections, AirDrop arrivals, screenshots.
 - **Easy to start.** A short welcome guide on first launch helps you pick a look, the features you want and how the island opens.
@@ -22,32 +23,35 @@
 
 ## Install
 
-1. Download **Macustomize.zip** from the [latest release](../../releases/latest) and open it.
-2. Drag **Macustomize** into your **Applications** folder.
-3. Open it. The first time, macOS shows a warning (see below). That's expected.
+There are two ways. Both end up with the same kind of app in your Applications folder.
 
-### "Apple could not verify Macustomize is free of malware"
+### Option 1: Build it on your Mac (no warning)
 
-**Macustomize is safe.** macOS shows this for every app that isn't from the App Store or a paid Apple developer account. Macustomize is free and made without one, so Apple hasn't checked it. The full source code is right here for anyone to read.
-
-To open it, once:
-
-1. In the warning, click **Done**. Don't click Move to Trash.
-2. Open **System Settings** › **Privacy & Security**.
-3. Scroll to the bottom. Next to *"Macustomize" was blocked to protect your Mac*, click **Open Anyway**.
-4. Click **Open Anyway** again and enter your password or use Touch ID.
-
-That's it: from now on it opens like any other app, and a short welcome guide helps you set it up.
-
-<details>
-<summary>Prefer Terminal?</summary>
-
-After moving the app to Applications, run this once, then open it normally:
+macOS only blocks apps that were downloaded, so one built on your own Mac from this source code opens normally. In Terminal:
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/Macustomize.app
+git clone https://github.com/alsamhouriahmad9-cpu/Macustomize.git && cd Macustomize && ./build.sh && open /Applications/Macustomize.app
 ```
-</details>
+
+You need Apple's free Command Line Tools. If you don't have them, run `xcode-select --install` first.
+
+### Option 2: Download it (one extra step)
+
+1. Download **Macustomize.zip** from the [latest release](../../releases/latest) and open it.
+2. Drag **Macustomize** into your **Applications** folder.
+3. Open it. macOS says it *"could not verify Macustomize is free of malware."* Click **Done**, not Move to Trash.
+4. Open **System Settings** › **Privacy & Security**, scroll to the bottom and click **Open Anyway** next to Macustomize. Confirm with your password or Touch ID.
+
+You only do this once.
+
+### Why does macOS warn about it?
+
+Apple only checks apps from people with a paid developer membership. This is a free project without one, so **Apple hasn't checked it**. The warning means "not checked", not "malware found". You don't have to take my word for it:
+
+- **Read the code.** All of it is in this repository, and Option 1 runs exactly what you see here.
+- **Check the download.** The release page shows the SHA-256 of Macustomize.zip. Compare it with `shasum -a 256 ~/Downloads/Macustomize.zip`.
+- **Scan it.** Upload the zip to a scanner such as [VirusTotal](https://www.virustotal.com) before you open it.
+- **Say no.** Every permission below is asked for by macOS, and you can refuse any of them. Only the feature that needs it stops working.
 
 Macustomize lives in the menu bar (the icon with the three sliders). Click it for Settings.
 
@@ -59,7 +63,9 @@ Macustomize lives in the menu bar (the icon with the three sliders). Click it fo
 - **Bluetooth**: to show when your AirPods or other devices connect.
 - **Screen Recording** (optional): only for the trackpad edge's screenshot, recording and text tools.
 
-Everything stays on your Mac, apart from looking up lyrics (LRCLIB) and song details (Deezer), and Spotify if you sign in.
+There are no ads, accounts or tracking. The app goes online to look up lyrics (LRCLIB), song details (Deezer) and cover art (Spotify, YouTube), and to reach Spotify if you sign in. Settings sync through your own iCloud Drive.
+
+Some features (trackpad edges, brightness, now playing) use private parts of macOS that Apple doesn't document, so a macOS update could break them.
 
 ### Spotify sign-in (optional)
 
@@ -67,13 +73,7 @@ For your playlists and in-island search, Macustomize signs in to Spotify with a 
 
 ## Build it yourself
 
-You only need Apple's Command Line Tools (`xcode-select --install`), not Xcode.
-
-```bash
-./build.sh
-```
-
-That builds the app, signs it and installs it to /Applications. `./build.sh --no-install` only builds it. `tools/make-release.sh` makes the download zip for a release.
+Option 1 above does this. You only need Apple's Command Line Tools, not Xcode. `./build.sh` builds the app, signs it and installs it to /Applications. `./build.sh --no-install` only builds it. `tools/make-release.sh` makes the download zip for a release.
 
 ## Credits
 

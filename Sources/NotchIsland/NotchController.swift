@@ -166,7 +166,7 @@ final class IslandModel: ObservableObject {
             return CGSize(width: w, height: h)
         }
         var w = notchSize.width + 2 * Self.topRadius.collapsed
-        if edge != nil { return CGSize(width: w + 2 * EdgeHUDView.side, height: notchSize.height + EdgeHUDView.drop) }
+        if let edge { return CGSize(width: w + 2 * EdgeHUDView.side(edge, notch: notchSize.width), height: notchSize.height + EdgeHUDView.drop(edge)) }
         if let peek {
             // Grows below the notch, like a sneak peek.
             w += 2 * 92
@@ -175,6 +175,8 @@ final class IslandModel: ObservableObject {
         var h = notchSize.height
         if activity(player) != .none {
             w += 2 * earWidth // "ears" on each side of the notch
+            // Neon's outline needs to clear the camera housing, which would hide half the line.
+            if settings.data.theme == .neon { h += 1.5 }
         }
         if hovering && settings.data.hoverGrow {
             w += 14; h += 4 // a little "I'm about to open" nudge
@@ -367,6 +369,7 @@ final class NotchController {
         setUpPeeks()
         setUpStash()
         setUpEdges()
+        setUpDrawing()
 
         ambient.volume = settings.data.ambientVolume
         settings.$data.map(\.ambientVolume).removeDuplicates().sink { [weak self] v in
@@ -814,6 +817,7 @@ final class NotchController {
                 edges.key = d.edgeKey
                 edges.tools = d.edgeTools
                 edges.haptics = d.haptics
+                self?.edgeTools.recordingFolder = d.recordingFolder
             }
         }.store(in: &bag)
         settings.$data.map(\.trackpadEdges).removeDuplicates().sink { [weak self] on in
@@ -821,11 +825,58 @@ final class NotchController {
         }.store(in: &bag)
     }
 
+    // MARK: Draw to open
+
+    private func setUpDrawing() {
+        edges.drawing = { [weak self] strokes in self?.edges.show?(strokes.map { .drawing($0, nil) }) }
+        edges.drew = { [weak self] strokes in self?.drew(strokes) }
+        // Listen for the key only if there's a drawing to recognize or to record.
+        settings.$data.combineLatest(DoodleLesson.shared.$learning).sink { [weak self] d, learning in
+            MainActor.assumeIsolated {
+                self?.edges.drawKey = learning != nil || d.doodles.contains { !$0.strokes.isEmpty } ? d.doodleKey : nil
+            }
+        }.store(in: &bag)
+    }
+
+    private func drew(_ strokes: [[CGPoint]]) {
+        let lesson = DoodleLesson.shared, all = settings.data.doodles
+        let result: EdgeHUD.DrawingResult
+        if let id = lesson.learning, let i = all.firstIndex(where: { $0.id == id }) {
+            if let twin = DoodleMatcher.twin(of: strokes, in: all.filter { $0.id != id }) {
+                lesson.problem = "That looks too much like the one for \(twin.name). Try a different shape."
+                result = .unknown("Too close to \(twin.name)'s, try another")
+            } else {
+                lesson.problem = nil
+                settings.data.doodles[i].strokes = DoodleMatcher.compact(strokes)
+                lesson.learning = nil
+                result = .saved(settings.data.doodles[i])
+            }
+        } else if let match = DoodleMatcher.best(strokes, in: all) {
+            if FileManager.default.fileExists(atPath: match.app) {
+                NSWorkspace.shared.open(URL(fileURLWithPath: match.app))
+                result = .opens(match)
+            } else {
+                result = .unknown("\(match.name) isn't on this Mac")
+            }
+        } else {
+            result = .unknown("Not sure which one that is, try again")
+        }
+        if case .unknown = result {} else { edges.tick() }
+        let hud = EdgeHUD.drawing(strokes, result)
+        edges.show?(hud)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { [weak self] in
+            MainActor.assumeIsolated { if self?.model.edge == hud { self?.edges.show?(nil) } }
+        }
+    }
+
     // MARK: Corner stash
 
     private func setUpStash() {
         settings.$data.map(\.cornerStash).removeDuplicates().sink { [weak self] on in
             MainActor.assumeIsolated { self?.stash.setEnabled(on) }
+        }.store(in: &bag)
+        settings.$data.map { $0.theme == .neon }.removeDuplicates().sink { [weak self] on in
+            MainActor.assumeIsolated { self?.stash.setNeon(on) }
         }.store(in: &bag)
     }
 

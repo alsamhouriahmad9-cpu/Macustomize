@@ -5,6 +5,12 @@ enum EdgeHUD: Equatable {
     case brightness(Int), volume(Int) // percent
     case unavailable(String)
     case buttons([EdgeTool], selected: Int, active: Set<EdgeAction>)
+    case drawing([[CGPoint]], DrawingResult?) // what your finger drew, and what came of it
+
+    enum DrawingResult: Equatable {
+        case opens(Doodle), saved(Doodle)
+        case unknown(String)
+    }
 
     /// The light it gives off.
     var colors: [Color] {
@@ -12,6 +18,8 @@ enum EdgeHUD: Equatable {
         case .brightness: return [Color(red: 1, green: 0.86, blue: 0.45), Color(red: 1, green: 0.45, blue: 0.55), Color(red: 0.65, green: 0.35, blue: 1)]
         case .volume: return [Color(red: 0.3, green: 1, blue: 0.88), Color(red: 0.25, green: 0.6, blue: 1), Color(red: 0.6, green: 0.35, blue: 1)]
         case .unavailable: return [.white.opacity(0.35), .white.opacity(0.2)]
+        case .drawing(_, .unknown): return [Color(red: 1, green: 0.6, blue: 0.35), Color(red: 1, green: 0.35, blue: 0.5)]
+        case .drawing: return Color.neonTrio
         case .buttons(let t, let i, _): return t.indices.contains(i) ? t[i].action.colors : []
         }
     }
@@ -21,13 +29,15 @@ enum EdgeHUD: Equatable {
 struct EdgeAura<S: Shape>: View {
     let shape: S
     let colors: [Color]
+    var fill = true
+    var strength = 1.0
 
     var body: some View {
         let light = LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
         ZStack {
-            shape.fill(RadialGradient(colors: [(colors.last ?? .clear).opacity(0.28), .clear], center: .bottom, startRadius: 0, endRadius: 170))
-            shape.stroke(light, lineWidth: 5).blur(radius: 7).opacity(0.75)
-            shape.stroke(light, lineWidth: 1.2)
+            if fill { shape.fill(RadialGradient(colors: [(colors.last ?? .clear).opacity(0.28), .clear], center: .bottom, startRadius: 0, endRadius: 170)) }
+            shape.stroke(light, lineWidth: 5).blur(radius: 7).opacity(0.75 * strength)
+            shape.stroke(light, lineWidth: 1.2).opacity(strength)
         }
         .mask(LinearGradient(stops: [.init(color: .clear, location: 0.12), .init(color: .black, location: 0.75)],
                              startPoint: .top, endPoint: .bottom).padding(-20))
@@ -39,7 +49,11 @@ struct EdgeHUDView: View {
     let hud: EdgeHUD
     let notch: CGSize
     /// How far it grows below the notch, and on each side of it.
-    static let drop: CGFloat = 70, side: CGFloat = 78
+    static func drop(_ hud: EdgeHUD) -> CGFloat { if case .drawing = hud { return 132 } else { return 70 } }
+    static func side(_ hud: EdgeHUD, notch: CGFloat) -> CGFloat {
+        guard case .buttons(let tools, _, _) = hud else { return 78 }
+        return max(78, (CGFloat(tools.count) * 56 + 36 - notch) / 2) // room for every tool
+    }
 
     var body: some View {
         Group {
@@ -51,6 +65,61 @@ struct EdgeHUDView: View {
                 Text(why).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.7))
                     .padding(.top, notch.height).frame(maxHeight: .infinity)
             case .buttons(let tools, let selected, let active): buttons(tools, selected, active)
+            case .drawing(let strokes, let result): drawing(strokes, result)
+            }
+        }
+    }
+
+    // MARK: Drawing
+
+    private func drawing(_ strokes: [[CGPoint]], _ result: EdgeHUD.DrawingResult?) -> some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 14) {
+                DoodleInk(strokes: strokes, fit: result != nil, width: result == nil ? 4 : 3.5)
+                    .frame(width: result == nil ? 146 : 84, height: result == nil ? 91 : 80)
+                    .background { if result == nil { DotGrid() } }
+                if case .opens(let d) = result { arrow; icon(d) }
+                if case .saved(let d) = result { arrow; icon(d) }
+            }
+            .frame(height: 94)
+            Text(caption(result))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.85))
+                .lineLimit(1)
+        }
+        .padding(.top, notch.height + 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(caption(result))
+    }
+
+    private var arrow: some View {
+        Image(systemName: "arrow.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
+    }
+
+    private func icon(_ d: Doodle) -> some View {
+        Image(nsImage: d.icon).resizable().interpolation(.high).frame(width: 58, height: 58)
+            .shadow(color: Color.neonTrio[1].opacity(0.9), radius: 12)
+    }
+
+    private func caption(_ result: EdgeHUD.DrawingResult?) -> String {
+        switch result {
+        case .none: return "Let go of the key when you're done"
+        case .opens(let d): return "Opening \(d.name)"
+        case .saved(let d): return "Saved. Draw this to open \(d.name)"
+        case .unknown(let why): return why
+        }
+    }
+
+    /// A faint grid of lights standing for the trackpad.
+    private struct DotGrid: View {
+        var body: some View {
+            Canvas { ctx, size in
+                var dots = Path()
+                for x in stride(from: 2.0, to: size.width, by: 12) {
+                    for y in stride(from: 3.5, to: size.height, by: 12) { dots.addEllipse(in: CGRect(x: x, y: y, width: 1.5, height: 1.5)) }
+                }
+                ctx.fill(dots, with: .color(.white.opacity(0.16)))
             }
         }
     }

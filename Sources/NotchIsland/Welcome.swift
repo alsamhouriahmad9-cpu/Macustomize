@@ -93,7 +93,8 @@ private struct WelcomeView: View {
             footer
         }
         .frame(width: 600, height: 560)
-        .background(.background)
+        .background { if settings.data.theme != .neon { Rectangle().fill(.background) } }
+        .modifier(NeonBackdrop(on: settings.data.theme == .neon))
         .onReceive(island.$expanded) { open in
             if open && model.step == WelcomeModel.steps - 1 {
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) { model.triedIsland = true }
@@ -136,7 +137,7 @@ private struct WelcomeView: View {
         .controlSize(.large)
         .padding(.horizontal, 24)
         .padding(.vertical, 18)
-        .background(.bar)
+        .background { if settings.data.theme != .neon { Rectangle().fill(.bar) } }
     }
 
     private func go(_ by: Int) {

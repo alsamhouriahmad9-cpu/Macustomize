@@ -43,7 +43,7 @@ struct IslandView: View {
         let tr = open ? IslandModel.topRadius.expanded : IslandModel.topRadius.collapsed
         let br = open ? settings.data.cornerRadius : model.edge != nil ? 28 : 12
         let shadowOn = open && settings.data.shadow
-        let theme = Theme.named(settings.data.theme)
+        let theme = lit(Theme.named(settings.data.theme))
         let shape = NotchShape(topRadius: tr, bottomRadius: br)
         let glow: Color? = {
             switch settings.data.glowMode {
@@ -88,6 +88,8 @@ struct IslandView: View {
                 .overlay {
                     if let edge = model.edge {
                         EdgeAura(shape: shape, colors: edge.colors).transition(.opacity)
+                    } else if theme.neon, let colors = rim(theme, open: open) {
+                        EdgeAura(shape: shape, colors: colors, fill: false, strength: open ? 0.9 : 0.6).transition(.opacity)
                     }
                 }
                 .frame(width: size.width, height: size.height)
@@ -118,6 +120,34 @@ struct IslandView: View {
         .animation(.spring(response: 0.42, dampingFraction: 0.74), value: open)
         .animation(.spring(response: 0.38, dampingFraction: 0.78), value: size)
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: model.peek)
+    }
+}
+
+extension IslandView {
+    /// Neon takes its light from the song, your glow color, or its own blue and violet.
+    private func lit(_ theme: Theme) -> Theme {
+        guard theme.neon else { return theme }
+        var t = theme
+        switch settings.data.glowMode {
+        case .artwork: t.aura = player.track == nil ? Color.neonTrio : Color.aura(from: player.accent)
+        case .custom: t.aura = Color.aura(from: Settings.color(settings.data.glowColor))
+        case .theme, .off: break
+        }
+        return t
+    }
+
+    /// The light around the island's edge, or none when the closed notch has nothing to show.
+    private func rim(_ theme: Theme, open: Bool) -> [Color]? {
+        if open { return settings.data.glowMode == .off ? nil : theme.aura }
+        switch model.activity(player) {
+        case .none: return nil
+        case .peek: return Color.aura(from: model.peek?.tint ?? .white)
+        case .recording: return EdgeAction.record.colors
+        case .charging: return Color.aura(from: .green)
+        case .phase(let p): return Color.aura(from: p.isBreak ? settings.breakColor : settings.focusColor)
+        case .focus: return Color.aura(from: focus.phase.isBreak ? settings.breakColor : settings.focusColor)
+        case .music, .screenshot: return theme.aura
+        }
     }
 }
 
@@ -473,7 +503,7 @@ struct ScreenshotCard: View {
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 9).padding(.vertical, 5)
-            .background(Capsule().fill(theme.card))
+            .background(Surface(shape: Capsule()))
             .contentShape(Capsule())
         }
         .buttonStyle(TileStyle())
@@ -628,13 +658,17 @@ struct NowPlayingCard: View {
     let fps: Double?
     let openSpotify: () -> Void
     var search: MusicSearch? = nil
+    @Environment(\.theme) private var theme
 
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: 14) {
                 Button(action: track.source == NowPlayingMonitor.spotify ? openSpotify : player.showSource) {
                     Artwork(image: player.artwork, size: 78, radius: 16)
-                        .shadow(color: accent.opacity(0.4), radius: 12)
+                        .overlay {
+                            if theme.neon { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(theme.light, lineWidth: 1.5) }
+                        }
+                        .shadow(color: accent.opacity(theme.neon ? 0.65 : 0.4), radius: 12)
                 }
                 .buttonStyle(PressStyle())
                 .help(track.source == NowPlayingMonitor.spotify ? "Open Spotify" : "Go to this video")
@@ -699,10 +733,10 @@ struct NowPlayingCard: View {
 
                     HStack(spacing: 18) {
                         ControlButton(symbol: "backward.fill", size: 16, action: player.previous)
-                        ControlButton(symbol: track.playing ? "pause.fill" : "play.fill", size: 22, action: player.togglePlay)
+                        PlayButton(playing: track.playing, action: player.togglePlay)
                         ControlButton(symbol: "forward.fill", size: 16, action: player.next)
                         Spacer()
-                        MusicBars(playing: track.playing, color: accent, fps: fps)
+                        MusicBars(playing: track.playing, color: theme.neon ? theme.aura.first ?? accent : accent, fps: fps)
                         if let search, let kind = MusicSearch.kind(for: track) {
                             ControlButton(symbol: "magnifyingglass", size: 13, action: search.open)
                                 .foregroundStyle(.secondary)
@@ -860,6 +894,7 @@ struct SplitSwitch: View {
         let action: () -> Void
     }
     let halves: [Half]
+    @Environment(\.theme) private var theme
 
     /// The app's own icon, or nil if it isn't installed.
     private static func icon(_ id: String) -> NSImage? {
@@ -872,10 +907,15 @@ struct SplitSwitch: View {
             HStack(spacing: 0) {
                 ForEach(shown, id: \.half.id) { item in
                     if item.half.id != shown[0].half.id {
-                        Rectangle().fill(.white.opacity(0.25)).frame(width: 1)
+                        if theme.neon {
+                            LinearGradient(colors: [.clear, .white.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom).frame(width: 1)
+                        } else {
+                            Rectangle().fill(.white.opacity(0.25)).frame(width: 1)
+                        }
                     }
                     Button(action: item.half.action) {
                         // Both icons are a logo on black, so they blend into the black capsule.
+                        if theme.neon { NeonLogo(id: item.half.id, icon: item.icon) } else {
                         Image(nsImage: item.icon)
                             .resizable().interpolation(.high)
                             .frame(width: 28, height: 28)
@@ -883,6 +923,7 @@ struct SplitSwitch: View {
                             // Spotify's icon is on a very dark grey, not quite black.
                             .background(item.half.id == NowPlayingMonitor.spotify ? Color(red: 0.07, green: 0.07, blue: 0.07) : .black)
                             .contentShape(Rectangle())
+                        }
                     }
                     .buttonStyle(TileStyle())
                     .help(item.half.help)
@@ -892,8 +933,58 @@ struct SplitSwitch: View {
             .frame(height: 22)
             .background(Color.black)
             .clipShape(Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.25), lineWidth: 1).allowsHitTesting(false))
+            .overlay {
+                if theme.neon {
+                    Capsule().strokeBorder(theme.light, lineWidth: 1).allowsHitTesting(false)
+                } else {
+                    Capsule().strokeBorder(.white.opacity(0.25), lineWidth: 1).allowsHitTesting(false)
+                }
+            }
+            .shadow(color: theme.neon ? (theme.aura.dropFirst().first ?? .clear).opacity(0.45) : .clear, radius: 6)
         }
+    }
+}
+
+/// A logo cut out of its dark icon and lit in the island's own colors.
+struct NeonLogo: View {
+    let id: String
+    let icon: NSImage
+    @Environment(\.theme) private var theme
+
+    /// The bright parts of the icon as a stencil, made once for each app.
+    private static var stencils: [String: NSImage] = [:]
+    private static func stencil(_ id: String, _ icon: NSImage) -> NSImage {
+        if let made = stencils[id] { return made }
+        let n = 224
+        var px = [UInt8](repeating: 0, count: n * n * 4)
+        let made = px.withUnsafeMutableBytes { raw -> NSImage? in
+            guard let ctx = CGContext(data: raw.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+            icon.draw(in: NSRect(x: 0, y: 0, width: n, height: n))
+            NSGraphicsContext.restoreGraphicsState()
+            for i in stride(from: 0, to: n * n * 4, by: 4) {
+                let light = Double(max(raw[i], raw[i + 1], raw[i + 2])) / 255
+                let a = UInt8(max(0, min(1, (light - 0.3) * 4)) * 255)
+                raw[i] = a; raw[i + 1] = a; raw[i + 2] = a; raw[i + 3] = a
+            }
+            return ctx.makeImage().map { NSImage(cgImage: $0, size: NSSize(width: n / 4, height: n / 4)) }
+        } ?? icon
+        made.isTemplate = true
+        stencils[id] = made
+        return made
+    }
+
+    var body: some View {
+        Image(nsImage: Self.stencil(id, icon))
+            .resizable().interpolation(.high)
+            .frame(width: 28, height: 28)
+            .foregroundStyle(theme.light)
+            .brightness(0.08)
+            .frame(width: 32, height: 22) // no glow here: it would fill the gaps between the lines
+            .contentShape(Rectangle())
     }
 }
 
@@ -926,6 +1017,7 @@ struct SongProgress: View {
     let track: TrackInfo
     let accent: Color
     let seek: (Double) -> Void
+    @Environment(\.theme) private var theme
 
     private func time(_ s: Double) -> String {
         let t = Int(s.rounded())
@@ -936,7 +1028,7 @@ struct SongProgress: View {
         // Drawn and moved by the system (one slow animation for the bar, two tiny labels updated each
         // second), so the island itself isn't redrawn every second while a song plays.
         let pos = track.currentPosition(at: Date())
-        return LiveProgress(track: track, accent: NSColor(accent))
+        return LiveProgress(track: track, colors: (theme.neon ? theme.aura : [accent, accent]).map { NSColor($0) }, ticks: theme.neon)
             .frame(height: 12)
             .overlay {
                 // Tap or drag on the bar to jump; the labels' columns are left alone.
@@ -961,16 +1053,18 @@ struct SongProgress: View {
 
 struct LiveProgress: NSViewRepresentable {
     let track: TrackInfo
-    let accent: NSColor
+    let colors: [NSColor]
+    let ticks: Bool // a row of small lights (Neon) instead of a solid bar
     func makeNSView(context: Context) -> LiveProgressView { LiveProgressView() }
-    func updateNSView(_ v: LiveProgressView, context: Context) { v.configure(track: track, accent: accent) }
+    func updateNSView(_ v: LiveProgressView, context: Context) { v.configure(track: track, colors: colors, ticks: ticks) }
 }
 
 /// Elapsed time · bar · time left, all Core Animation layers: the bar glides to the end of the song
 /// in one animation and the labels change once a second, without SwiftUI redrawing anything.
 final class LiveProgressView: NSView {
     private let elapsed = CATextLayer(), left = CATextLayer()
-    private let groove = CALayer(), fill = CALayer()
+    private let bar = CALayer(), groove = CALayer(), fill = CAGradientLayer(), lights = CAShapeLayer()
+    private var ticks = false
     private var track: TrackInfo?
     private var timer: Timer?
     private let font = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium)
@@ -990,8 +1084,11 @@ final class LiveProgressView: NSView {
         groove.backgroundColor = NSColor.white.withAlphaComponent(0.13).cgColor
         fill.anchorPoint = CGPoint(x: 0, y: 0.5)
         fill.actions = ["bounds": NSNull(), "position": NSNull()]
-        layer?.addSublayer(groove)
-        layer?.addSublayer(fill)
+        fill.startPoint = CGPoint(x: 0, y: 0.5)
+        fill.endPoint = CGPoint(x: 1, y: 0.5)
+        layer?.addSublayer(bar)
+        bar.addSublayer(groove)
+        bar.addSublayer(fill)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -1011,9 +1108,10 @@ final class LiveProgressView: NSView {
         refresh()
     }
 
-    func configure(track: TrackInfo, accent: NSColor) {
+    func configure(track: TrackInfo, colors: [NSColor], ticks: Bool) {
         self.track = track
-        fill.backgroundColor = accent.cgColor
+        self.ticks = ticks
+        fill.colors = colors.map(\.cgColor)
         refresh()
     }
 
@@ -1026,13 +1124,25 @@ final class LiveProgressView: NSView {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         elapsed.frame = CGRect(x: 0, y: (H - textH) / 2, width: labelW, height: textH)
         left.frame = CGRect(x: barX + barW + gap, y: (H - textH) / 2, width: labelW + 4, height: textH)
-        groove.frame = CGRect(x: barX, y: (H - 4) / 2, width: barW, height: 4)
-        groove.cornerRadius = 2
-        fill.cornerRadius = 2
+        let thick: CGFloat = ticks ? 9 : 4
+        bar.frame = bounds
+        groove.frame = CGRect(x: barX, y: (H - thick) / 2, width: barW, height: thick)
+        groove.cornerRadius = ticks ? 0 : 2
+        fill.cornerRadius = ticks ? 0 : 2
+        if ticks {
+            let path = CGMutablePath()
+            let n = max(2, Int(barW / 5.5)), gap = (barW - 2.5) / CGFloat(n - 1)
+            for i in 0..<n { path.addRoundedRect(in: CGRect(x: barX + CGFloat(i) * gap, y: (H - thick) / 2, width: 2.5, height: thick), cornerWidth: 1.25, cornerHeight: 1.25) }
+            lights.frame = bounds
+            lights.path = path
+            bar.mask = lights
+        } else {
+            bar.mask = nil
+        }
         let pos = track.currentPosition(at: Date())
         let frac = track.duration > 0 ? min(1, pos / track.duration) : 0
         fill.position = CGPoint(x: barX, y: H / 2)
-        fill.bounds = CGRect(x: 0, y: 0, width: max(4, barW * frac), height: 4)
+        fill.bounds = CGRect(x: 0, y: 0, width: max(4, barW * frac), height: thick)
         fill.removeAllAnimations()
         CATransaction.commit()
         updateLabels(pos)
@@ -1092,7 +1202,8 @@ struct IdleCard: View {
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(theme.glow ?? theme.text)
                     Text(ctx.date, format: .dateTime.hour().minute())
-                        .font(.system(size: 40, weight: .light).monospacedDigit())
+                        .font(.system(size: 40, weight: theme.neon ? .thin : .light).monospacedDigit())
+                        .foregroundStyle(theme.neon ? AnyShapeStyle(LinearGradient(colors: [.white] + theme.aura.suffix(2), startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(theme.text))
                     if showDate { DateLabel() }
                 }
                 Spacer()
@@ -1103,7 +1214,7 @@ struct IdleCard: View {
                     }
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(theme.card))
+                    .background(Surface(shape: RoundedRectangle(cornerRadius: 14, style: .continuous)))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(TileStyle())
@@ -1350,7 +1461,7 @@ struct AddTile: View {
             VStack(spacing: 4) {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(theme.text.opacity(0.25), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.card))
+                    .background(Surface(shape: RoundedRectangle(cornerRadius: 10, style: .continuous)))
                     .frame(width: 58, height: 58)
                     .overlay(Image(systemName: "plus").font(.system(size: 18, weight: .medium)))
                 Text("Paste link")
@@ -1493,7 +1604,7 @@ struct FocusView: View {
                             .textFieldStyle(.plain)
                             .font(.system(size: 12))
                             .padding(.horizontal, 8).padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(theme.card))
+                            .background(Surface(shape: RoundedRectangle(cornerRadius: 7, style: .continuous)))
                             .frame(maxWidth: 190)
                     }
                     GoalDots(done: focus.completedToday, goal: s.dailyGoal, color: settings.focusColor)
@@ -1509,7 +1620,7 @@ struct FocusView: View {
                             .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(.black)
                             .frame(width: 44, height: 44)
-                            .background(Circle().fill(color))
+                            .background(Circle().fill(theme.neon ? AnyShapeStyle(LinearGradient(colors: Color.aura(from: color), startPoint: .topLeading, endPoint: .bottomTrailing)) : AnyShapeStyle(color)))
                             .shadow(color: color.opacity(0.5), radius: 8)
                             .contentShape(Circle())
                     }
@@ -1603,13 +1714,17 @@ struct ProgressRing: View {
     let progress: Double
     let color: Color
     let lineWidth: CGFloat
+    @Environment(\.theme) private var theme
 
     var body: some View {
+        let shades = Color.aura(from: color)
+        let paint = theme.neon ? AnyShapeStyle(AngularGradient(colors: [shades[0], shades[1], shades[2], shades[0]], center: .center)) : AnyShapeStyle(color)
         ZStack {
             Circle().stroke(.white.opacity(0.1), lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: progress)
-                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .stroke(paint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .shadow(color: theme.neon && lineWidth > 4 ? color.opacity(0.8) : .clear, radius: 6)
                 .rotationEffect(.degrees(-90))
                 .animation(.linear(duration: 0.5), value: progress)
         }
@@ -1656,7 +1771,7 @@ struct ShelfView: View {
                                     .frame(width: 66)
                             }
                             .padding(6)
-                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.card))
+                            .background(Surface(shape: RoundedRectangle(cornerRadius: 10, style: .continuous)))
                             .overlay(alignment: .topTrailing) {
                                 // Take just this one off the shelf (the file itself stays where it is).
                                 Button { withAnimation(.easeOut(duration: 0.2)) { shelf.remove(item) } } label: {
@@ -1733,7 +1848,7 @@ struct ClipboardView: View {
                             .font(.system(size: 16, weight: .medium))
                             .foregroundStyle(.secondary)
                             .frame(width: 30, height: 26)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.card))
+                            .background(Surface(shape: RoundedRectangle(cornerRadius: 8, style: .continuous)))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(TileStyle())
@@ -1762,7 +1877,7 @@ struct ClipboardView: View {
                                 }
                                 .padding(.horizontal, 10)
                                 .frame(height: 24)
-                                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(theme.card))
+                                .background(Surface(shape: RoundedRectangle(cornerRadius: 7, style: .continuous)))
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(TileStyle())
@@ -1778,7 +1893,7 @@ struct ClipboardView: View {
                                     .font(.system(size: 9, weight: .bold))
                                     .foregroundStyle(.secondary)
                                     .frame(width: 22, height: 24)
-                                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(theme.card))
+                                    .background(Surface(shape: RoundedRectangle(cornerRadius: 7, style: .continuous)))
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(TileStyle())
@@ -1812,6 +1927,32 @@ struct Artwork: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
+}
+
+/// Play and pause: a glowing disc in Neon, a plain symbol otherwise.
+struct PlayButton: View {
+    let playing: Bool
+    let action: () -> Void
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        if theme.neon {
+            Button(action: action) {
+                Image(systemName: playing ? "pause.fill" : "play.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle((theme.aura.dropFirst().first ?? .blue).ink)
+                    .offset(x: playing ? 0 : 1)
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(theme.light).shadow(color: (theme.aura.dropFirst().first ?? .clear).opacity(0.8), radius: 8))
+                    .overlay(Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.65), .clear], startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(TileStyle())
+            .accessibilityLabel(playing ? "Pause" : "Play")
+        } else {
+            ControlButton(symbol: playing ? "pause.fill" : "play.fill", size: 22, action: action)
+        }
     }
 }
 

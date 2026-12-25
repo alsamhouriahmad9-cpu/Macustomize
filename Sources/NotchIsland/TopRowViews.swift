@@ -18,10 +18,17 @@ struct TabButton: View {
         Button(action: select) {
             Image(systemName: TopItem(rawValue: tab.rawValue)?.icon ?? "circle")
                 .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(color)
+                .foregroundStyle(selected && theme.neon ? (theme.aura.dropFirst().first ?? .blue).ink : color)
                 .opacity(selected ? 1 : (tint == nil ? 0.45 : 0.7))
                 .frame(width: 21, height: 20)
-                .background(Capsule().fill(selected ? color.opacity(0.18) : .clear))
+                .background {
+                    if selected && theme.neon {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous).fill(theme.light)
+                            .shadow(color: (theme.aura.dropFirst().first ?? .clear).opacity(0.9), radius: 5)
+                    } else {
+                        Capsule().fill(selected ? color.opacity(0.18) : .clear)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(TileStyle())

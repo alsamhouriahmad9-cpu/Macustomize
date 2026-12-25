@@ -108,7 +108,19 @@ final class EdgeToolRunner {
     /// Set while the screen is being recorded.
     var recordingChanged: ((Date?) -> Void)?
 
+    /// The folder chosen in Settings, if any.
+    var recordingFolder = ""
     private var recorder: Process?
+
+    /// The chosen folder, else "Screen Recordings" on the Desktop if there is one, else with the screenshots.
+    static func folder(for chosen: String) -> URL {
+        let desktop = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/Screen Recordings", isDirectory: true)
+        for url in [chosen.isEmpty ? nil : URL(fileURLWithPath: chosen, isDirectory: true), desktop].compactMap({ $0 }) {
+            var dir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &dir), dir.boolValue { return url }
+        }
+        return ScreenshotWatcher.screenshotFolder()
+    }
     private var awake: IOPMAssertionID?
     private var sampler: NSColorSampler?
 
@@ -202,14 +214,15 @@ final class EdgeToolRunner {
 
     private func startRecording() {
         guard allowed() else { return }
-        let file = newFile("Screen Recording", "mov")
+        let folder = Self.folder(for: recordingFolder)
+        let file = folder.appendingPathComponent(newFile("Screen Recording", "mov").lastPathComponent)
         recorder = capture(["-v", "-m", file.path]) { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 guard let self else { return }
                 self.recorder = nil
                 self.recordingChanged?(nil)
                 if FileManager.default.fileExists(atPath: file.path) {
-                    self.say?("checkmark.circle.fill", .green, "Recording saved", "In your screenshots folder")
+                    self.say?("checkmark.circle.fill", .green, "Recording saved", "In \(folder.lastPathComponent)")
                 } else {
                     self.say?("record.circle", .orange, "Couldn't record the screen", "")
                 }

@@ -157,7 +157,13 @@ final class SettingsNav: ObservableObject {
         }
     }
 
-    @Published var page: Page? = .general { didSet { configurePreview() } }
+    /// Opens on the page you were on last time.
+    @Published var page: Page? = UserDefaults.standard.string(forKey: "settingsPage").flatMap(Page.init) ?? .general {
+        didSet {
+            configurePreview()
+            if let page { UserDefaults.standard.set(page.rawValue, forKey: "settingsPage") }
+        }
+    }
     @Published var search = ""
     @Published var activityPreview = ActivityPreview.open { didSet { configurePreview() } }
     @Published var confirmReset = false
@@ -226,6 +232,7 @@ struct SettingEntry: Identifiable {
     static let all: [SettingEntry] = [
         .init(title: "Automatic timing", page: .spotify, part: "Lyrics", keywords: "lyrics delay sync learn auto"),
         .init(title: "Other apps (YouTube app, Netflix, podcasts…)", page: .spotify, part: "Players", keywords: "youtube app web app netflix podcasts now playing other"),
+        .init(title: "Draw to open", page: .tools, part: "Draw to open", keywords: "draw drawing shape gesture letter doodle sketch trackpad open launch app option key"),
         .init(title: "Trackpad edges", page: .tools, part: "Trackpad edges", keywords: "brightness volume slider dimmer trackpad touchpad gesture buttons command key tools copy text ocr qr record color picker speakers awake dark lock shortcut app"),
         .init(title: "Corner stash", page: .widgets, part: "Corner stash", keywords: "stash corner pocket files drop keep top left"),
         .init(title: "YouTube in Chrome or Safari", page: .spotify, part: "Players", keywords: "youtube browser chrome safari video music player"),
@@ -382,6 +389,13 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.sidebar)
+            .scrollContentBackground(settings.data.theme == .neon ? .hidden : .automatic)
+            .background {
+                if settings.data.theme == .neon {
+                    LinearGradient(colors: [Color(red: 0.07, green: 0.06, blue: 0.16), Color(red: 0.03, green: 0.07, blue: 0.13)],
+                                   startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+                }
+            }
             .searchable(text: $nav.search, placement: .sidebar, prompt: "Search settings")
             .navigationSplitViewColumnWidth(min: 190, ideal: 200, max: 240)
         } detail: {
@@ -399,6 +413,7 @@ struct SettingsView: View {
             .navigationTitle(page.title)
         }
         .frame(minWidth: 760, minHeight: 560)
+        .modifier(NeonBackdrop(on: settings.data.theme == .neon))
         .confirmationDialog("Reset all settings?", isPresented: $nav.confirmReset) {
             Button("Reset", role: .destructive) { settings.reset() }
         } message: {
@@ -411,8 +426,9 @@ struct SettingsView: View {
             Text(p.title)
         } icon: {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(p.color.gradient)
+                .fill(settings.data.theme == .neon ? AnyShapeStyle(LinearGradient(colors: Color.aura(from: p.color), startPoint: .topLeading, endPoint: .bottomTrailing)) : AnyShapeStyle(p.color.gradient))
                 .frame(width: 22, height: 22)
+                .shadow(color: settings.data.theme == .neon ? Color.aura(from: p.color)[1].opacity(0.6) : .clear, radius: 4)
                 .overlay(Image(systemName: p.icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white))
         }
         .tag(p)
@@ -425,6 +441,7 @@ struct SettingsView: View {
         } else {
             Form { pageContent(page) }
                 .formStyle(.grouped)
+                .scrollContentBackground(settings.data.theme == .neon ? .hidden : .automatic)
                 .id(page) // start each page at the top
         }
     }
@@ -434,7 +451,9 @@ struct SettingsView: View {
         Section {} header: {
             Label(title, systemImage: icon)
                 .font(.title3.weight(.semibold))
-                .foregroundStyle(.primary)
+                .foregroundStyle(settings.data.theme == .neon
+                                 ? AnyShapeStyle(LinearGradient(colors: Color.neonTrio, startPoint: .leading, endPoint: .trailing))
+                                 : AnyShapeStyle(.primary))
                 .padding(.top, 8)
         }
     }
@@ -458,6 +477,8 @@ struct SettingsView: View {
         case .tools:
             part("Trackpad edges", "rectangle.and.hand.point.up.left.fill")
             EdgesPage(settings: settings)
+            part("Draw to open", "scribble.variable")
+            DoodlesPage(settings: settings)
             part("Screenshots", "camera.viewfinder")
             ScreenshotsPage(settings: settings)
             part("Shelf", "tray.full")
@@ -509,9 +530,11 @@ struct PreviewStage: View {
             let scale = min(0.8, (geo.size.width - 40) / 640)
             ZStack(alignment: .top) {
                 LinearGradient(
-                    colors: [Color(red: 0.16, green: 0.18, blue: 0.42),
-                             Color(red: 0.45, green: 0.22, blue: 0.55),
-                             Color(red: 0.95, green: 0.55, blue: 0.4)],
+                    colors: settings.data.theme == .neon
+                        ? [Color(red: 0.05, green: 0.12, blue: 0.3), Color(red: 0.16, green: 0.1, blue: 0.42), Color(red: 0.42, green: 0.16, blue: 0.5)]
+                        : [Color(red: 0.16, green: 0.18, blue: 0.42),
+                           Color(red: 0.45, green: 0.22, blue: 0.55),
+                           Color(red: 0.95, green: 0.55, blue: 0.4)],
                     startPoint: .topLeading, endPoint: .bottomTrailing
                 )
                 Rectangle()
@@ -538,8 +561,11 @@ struct PreviewStage: View {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(.white.opacity(0.08))
+                    .strokeBorder(settings.data.theme == .neon
+                                  ? AnyShapeStyle(LinearGradient(colors: Color.neonTrio, startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.7))
+                                  : AnyShapeStyle(.white.opacity(0.08)))
             )
+            .shadow(color: settings.data.theme == .neon ? Color.neonTrio[1].opacity(0.45) : .clear, radius: 16)
             .overlay(alignment: .bottomTrailing) {
                 Text("Preview")
                     .font(.caption2.weight(.medium))
@@ -579,6 +605,8 @@ private struct Hint: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text).font(.callout).foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -792,6 +820,7 @@ private struct AppearancePage: View {
         Group {
             Section {
                 Picker("Theme", selection: $settings.data.theme) {
+                    Text("Neon").tag(ThemeName.neon)
                     Text("Cozy").tag(ThemeName.cozy)
                     Text("Classic").tag(ThemeName.classic)
                 }
@@ -799,7 +828,7 @@ private struct AppearancePage: View {
             } header: {
                 Text("Mood")
             } footer: {
-                Hint("Cozy uses warm cream text, a soft amber glow and rounded type. Classic is crisp white.")
+                Hint("Neon lights up the island's edge, its controls and these settings; the light follows the song when Background glow is set to Album art. Cozy uses warm cream text, a soft amber glow and rounded type. Classic is crisp white.")
             }
             Section {
                 Picker("Style", selection: $settings.data.islandStyle) {
@@ -1318,6 +1347,16 @@ private struct KeyboardPage: View {
 private struct ScreenshotsPage: View {
     @ObservedObject var settings: Settings
 
+    private func chooseRecordings() {
+        let p = NSOpenPanel()
+        p.directoryURL = EdgeToolRunner.folder(for: settings.data.recordingFolder)
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.canCreateDirectories = true
+        p.prompt = "Choose"
+        if p.runModal() == .OK, let u = p.url { settings.data.recordingFolder = u.path }
+    }
+
     private var folder: String {
         let raw = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location") ?? "~/Desktop"
         return (raw as NSString).abbreviatingWithTildeInPath
@@ -1340,6 +1379,12 @@ private struct ScreenshotsPage: View {
             }
             Section {
                 LabeledContent("Screenshots are saved to", value: folder)
+                LabeledContent("Screen recordings are saved to") {
+                    HStack {
+                        Text((EdgeToolRunner.folder(for: settings.data.recordingFolder).path as NSString).abbreviatingWithTildeInPath)
+                        Button("Change…") { chooseRecordings() }
+                    }
+                }
                 LabeledContent("Screenshot options") {
                     Button("Open Screenshot app") {
                         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app"))
@@ -1399,6 +1444,76 @@ private struct ShelfPage: View {
     }
 }
 
+private struct DoodlesPage: View {
+    @ObservedObject var settings: Settings
+    @ObservedObject private var lesson = DoodleLesson.shared
+
+    var body: some View {
+        Section {
+            Picker("Hold", selection: $settings.data.doodleKey) {
+                ForEach(EdgeKey.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            ForEach(settings.data.doodles) { row($0) }
+            HStack {
+                Text(settings.data.doodles.isEmpty ? "No drawings yet" : "").foregroundStyle(.secondary)
+                Spacer()
+                Button { add() } label: { Label("Add a drawing", systemImage: "plus") }
+            }
+            Hint("Pick an app, then hold the key and draw a shape for it on the trackpad, such as an S. After that, hold the key and draw it anywhere to open the app. You can lift your finger between lines; it's done when you let go of the key. Letters and simple shapes that don't look alike work best.")
+            if settings.data.trackpadEdges && settings.data.doodleKey == settings.data.edgeKey {
+                Hint("This is also the Trackpad edges key, so start your drawing away from the edges.")
+            }
+        }
+        .onDisappear { lesson.learning = nil; lesson.problem = nil }
+    }
+
+    private func row(_ d: Doodle) -> some View {
+        let learning = lesson.learning == d.id
+        return HStack(spacing: 12) {
+            Image(nsImage: d.icon).resizable().interpolation(.high).frame(width: 34, height: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(d.name)
+                if learning {
+                    Text(lesson.problem ?? "Hold \(settings.data.doodleKey.title) and draw on the trackpad now")
+                        .font(.callout).foregroundStyle(lesson.problem == nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.orange))
+                } else if d.strokes.isEmpty {
+                    Text("Nothing drawn yet").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if !d.strokes.isEmpty && !learning {
+                DoodleInk(strokes: d.strokes, fit: true, width: 2.5)
+                    .frame(width: 58, height: 44)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(white: 0.07)))
+                    .accessibilityLabel("Your drawing")
+            }
+            Button(learning ? "Cancel" : d.strokes.isEmpty ? "Draw it" : "Redraw") {
+                lesson.problem = nil
+                lesson.learning = learning ? nil : d.id
+            }
+            Button {
+                if learning { lesson.learning = nil }
+                settings.data.doodles.removeAll { $0.id == d.id }
+            } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.red) }
+                .buttonStyle(.borderless)
+                .help("Remove this drawing")
+                .accessibilityLabel("Remove the drawing for \(d.name)")
+        }
+    }
+
+    private func add() {
+        let p = NSOpenPanel()
+        p.directoryURL = URL(fileURLWithPath: "/Applications")
+        p.allowedContentTypes = [.application]
+        p.prompt = "Choose"
+        guard p.runModal() == .OK, let u = p.url else { return }
+        let d = Doodle(app: u.path)
+        settings.data.doodles.append(d)
+        lesson.problem = nil
+        lesson.learning = d.id
+    }
+}
+
 private struct EdgesPage: View {
     @ObservedObject var settings: Settings
 
@@ -1411,16 +1526,37 @@ private struct EdgesPage: View {
                     ForEach(EdgeKey.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 ForEach(settings.data.edgeTools.indices, id: \.self) { i in row(i) }
+                HStack {
+                    Text("\(settings.data.edgeTools.count) of \(Self.most) tools").foregroundStyle(.secondary)
+                    Spacer()
+                    Button { addTool() } label: { Label("Add a tool", systemImage: "plus") }
+                        .disabled(settings.data.edgeTools.count >= Self.most)
+                }
             }
             Hint("Hold the key, then slide the trackpad's left edge for brightness or the right edge for volume, or tap the top edge for a tool. Let go of the key and it's a normal trackpad again. The first time you use a screenshot, recording or text tool, macOS asks you to allow Screen Recording.")
         }
     }
 
     @ViewBuilder private func row(_ i: Int) -> some View {
-        Picker("Tool \(i + 1)", selection: tool(i).action) {
-            ForEach(EdgeAction.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
+        LabeledContent("Tool \(i + 1)") {
+            HStack(spacing: 10) {
+                Picker("Tool \(i + 1)", selection: action(i)) {
+                    ForEach(EdgeAction.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                Button { move(i, by: -1) } label: { Image(systemName: "chevron.up") }
+                    .disabled(i == 0)
+                    .help("Move it left on the trackpad")
+                Button { move(i, by: 1) } label: { Image(systemName: "chevron.down") }
+                    .disabled(i >= settings.data.edgeTools.count - 1)
+                    .help("Move it right on the trackpad")
+                Button { remove(i) } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.red) }
+                    .help("Remove this tool")
+                    .accessibilityLabel("Remove tool \(i + 1)")
+            }
+            .buttonStyle(.borderless)
         }
-        .onChange(of: tool(i).wrappedValue.action) { tool(i).target.wrappedValue = "" }
         switch tool(i).wrappedValue.action {
         case .app:
             LabeledContent("App for tool \(i + 1)") {
@@ -1435,6 +1571,31 @@ private struct EdgesPage: View {
     private func tool(_ i: Int) -> Binding<EdgeTool> {
         Binding(get: { settings.data.edgeTools.indices.contains(i) ? settings.data.edgeTools[i] : EdgeTool(action: .none) },
                 set: { if settings.data.edgeTools.indices.contains(i) { settings.data.edgeTools[i] = $0 } })
+    }
+
+    /// Choosing another tool forgets the app or shortcut picked for the old one.
+    private func action(_ i: Int) -> Binding<EdgeAction> {
+        Binding(get: { tool(i).wrappedValue.action }, set: { tool(i).wrappedValue = EdgeTool(action: $0) })
+    }
+
+    /// The trackpad is wide enough for about this many to hit reliably.
+    private static let most = 8
+
+    private func addTool() {
+        guard settings.data.edgeTools.count < Self.most else { return }
+        let used = Set(settings.data.edgeTools.map(\.action))
+        let next = EdgeAction.allCases.first { !used.contains($0) && $0 != .none } ?? .app
+        settings.data.edgeTools.append(EdgeTool(action: next))
+    }
+
+    private func remove(_ i: Int) {
+        if settings.data.edgeTools.indices.contains(i) { settings.data.edgeTools.remove(at: i) }
+    }
+
+    private func move(_ i: Int, by d: Int) {
+        let j = i + d
+        guard settings.data.edgeTools.indices.contains(i), settings.data.edgeTools.indices.contains(j) else { return }
+        settings.data.edgeTools.swapAt(i, j)
     }
 
     private func chooseApp(_ i: Int) {
@@ -1560,11 +1721,10 @@ private struct AboutPage: View {
     var body: some View {
         VStack(spacing: 14) {
             Spacer()
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(.black)
-                .frame(width: 84, height: 84)
-                .overlay(Capsule().fill(.white.opacity(0.9)).frame(width: 44, height: 12).offset(y: -20))
-                .shadow(radius: 8, y: 4)
+            Image(nsImage: AppIcon.of(Bundle.main.bundleURL))
+                .resizable()
+                .frame(width: 104, height: 104)
+                .shadow(color: Color.neonTrio[1].opacity(0.7), radius: 22)
             Text("Macustomize").font(.title.bold())
             Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")")
                 .foregroundStyle(.secondary)

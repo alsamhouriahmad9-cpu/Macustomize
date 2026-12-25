@@ -6,6 +6,8 @@ struct Theme {
     var glow: Color?      // soft light at the bottom of the open island
     var card: Color       // background of small cards and chips
     var rounded: Bool
+    var neon = false
+    var aura: [Color] = [] // Neon: the light around the island, from the song or your glow color
 
     static let cozy = Theme(
         text: Color(red: 0.98, green: 0.93, blue: 0.86),
@@ -15,7 +17,16 @@ struct Theme {
     )
     static let classic = Theme(text: .white, glow: nil, card: .white.opacity(0.08), rounded: false)
 
-    static func named(_ name: ThemeName) -> Theme { name == .cozy ? .cozy : .classic }
+    static let neon = Theme(text: .white, glow: Color(red: 0.4, green: 0.35, blue: 1), card: .white.opacity(0.08),
+                            rounded: true, neon: true, aura: Color.neonTrio)
+
+    static func named(_ name: ThemeName) -> Theme {
+        switch name {
+        case .neon: return .neon
+        case .cozy: return .cozy
+        case .classic: return .classic
+        }
+    }
 }
 
 private struct ThemeKey: EnvironmentKey {

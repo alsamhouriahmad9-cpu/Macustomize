@@ -2,7 +2,7 @@ import AppKit
 import CoreAudio
 import SwiftUI
 
-/// The key that wakes the trackpad's edges while you hold it.
+/// A key that turns the trackpad into controls, or a drawing pad, while you hold it.
 enum EdgeKey: String, Codable, CaseIterable {
     case leftCommand, rightCommand, rightOption, fn
     var code: CGKeyCode { switch self { case .leftCommand: return 55; case .rightCommand: return 54; case .rightOption: return 61; case .fn: return 63 } }
@@ -154,6 +154,11 @@ final class TrackpadEdges {
     var active: () -> Set<EdgeAction> = { [] }
     var haptics = true
     var key = EdgeKey.rightCommand { didSet { if key != oldValue { release() } } }
+    /// Hold this one and draw anywhere on the trackpad; nil when there's nothing to draw for.
+    var drawKey: EdgeKey? { didSet { if drawKey != oldValue { release(); watch() } } }
+    /// The drawing so far (nil: it was only a touch), and the finished one once the key is let go.
+    var drawing: (([[CGPoint]]?) -> Void)?
+    var drew: (([[CGPoint]]) -> Void)?
 
     private enum Use {
         case slider(brightness: Bool, from: Float, value: Float?, moving: Bool)
@@ -165,7 +170,14 @@ final class TrackpadEdges {
     private static let side: Float = 0.09, top: Float = 0.86
 
     private var poll: Timer?
+    private var edgesOn = false
     private var held = false
+    private var forEdges = false, forDrawing = false // what the held key is for (it can be the same key)
+    private var strokes: [[CGPoint]] = []
+    private var pen: Int32?
+    private var penRested = false // it was already on the trackpad, and still: maybe just a palm
+    private var inked = false   // it has moved enough to be a drawing
+    private var notDrawing = false // scrolling, clicking or dragging instead, until the key is let go
     private var finger: Int32?
     private var use = Use.ignored
     private var known: Set<Int32> = []
@@ -175,8 +187,15 @@ final class TrackpadEdges {
     private var shieldHide: DispatchWorkItem?
 
     func setEnabled(_ on: Bool) {
-        poll?.invalidate(); poll = nil
-        guard on else { release(); return }
+        edgesOn = on
+        if !on { release() }
+        watch()
+    }
+
+    /// Looks for the keys only while there's something to use them for.
+    private func watch() {
+        guard edgesOn || drawKey != nil else { poll?.invalidate(); poll = nil; return }
+        guard poll == nil else { return }
         Touchpad.onFrame = { [weak self] fingers in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.frame(fingers) } }
         }
@@ -189,11 +208,13 @@ final class TrackpadEdges {
     }
 
     private func checkKey() {
-        let down = CGEventSource.keyState(.combinedSessionState, key: key.code)
-            || CGEventSource.flagsState(.combinedSessionState).rawValue & key.flag != 0
+        let edges = edgesOn && isDown(key), draw = drawKey.map(isDown) ?? false
+        let down = held ? (forEdges && edges) || (forDrawing && draw) : edges || draw
         guard down != held else { return }
         if down {
             held = true
+            forEdges = edges
+            forDrawing = draw
             firstFrame = true
             known = []
             Touchpad.start()
@@ -202,16 +223,80 @@ final class TrackpadEdges {
         }
     }
 
+    private func isDown(_ k: EdgeKey) -> Bool {
+        CGEventSource.keyState(.combinedSessionState, key: k.code)
+            || CGEventSource.flagsState(.combinedSessionState).rawValue & k.flag != 0
+    }
+
     private func release() {
         guard held else { return }
         held = false
         Touchpad.stop()
         endTouch()
         known = []
+        let done = inked ? strokes : []
+        strokes = []; pen = nil; inked = false; notDrawing = false
+        guard !done.isEmpty else { return }
+        thawPointer()
+        let all = done.flatMap { $0 }
+        let wide = all.map(\.x).max()! - all.map(\.x).min()!, high = all.map(\.y).max()! - all.map(\.y).min()!
+        if max(wide, high) > 0.15 { drew?(done) } else { drawing?(nil) }
+    }
+
+    // MARK: Drawing
+
+    /// Follows one finger as a pen. False if this touch isn't for drawing, so the edges may have it.
+    private func sketch(_ fingers: [Touchpad.Finger]) -> Bool {
+        guard !notDrawing else { return false }
+        if !inked, NSEvent.pressedMouseButtons != 0 { return stopDrawing() } // a click or a drag
+        let new = fingers.filter { !known.contains($0.id) }
+        if penRested, strokes.first?.count == 1, new.count == 1 { pen = nil; strokes = [] }
+        if let id = pen {
+            if !inked, !new.isEmpty { return stopDrawing() } // a second finger: scrolling
+            guard let f = fingers.first(where: { $0.id == id }) else { // lifted
+                pen = nil
+                if !inked { strokes = [] }
+                return true
+            }
+            let p = Self.point(f)
+            guard let last = strokes.last?.last, hypot(p.x - last.x, p.y - last.y) > 0.012 else { holdPointer(); return true }
+            strokes[strokes.count - 1].append(p)
+            if !inked, let start = strokes[0].first, hypot(p.x - start.x, p.y - start.y) > 0.05 {
+                inked = true
+                freezePointer()
+                tick()
+            }
+            holdPointer()
+            if inked { drawing?(strokes) }
+            return true
+        }
+        if !inked, new.count > 1 { return firstFrame ? false : stopDrawing() }
+        guard let f = new.first else { return inked }
+        if forEdges, !inked, f.y > Self.top || f.x < Self.side || f.x > 1 - Self.side { return false }
+        pen = f.id
+        penRested = firstFrame && !f.landing
+        strokes.append([Self.point(f)])
+        return true
+    }
+
+    private func stopDrawing() -> Bool {
+        notDrawing = true
+        strokes = []; pen = nil
+        return false
+    }
+
+    /// In trackpad heights from the top-left corner, so shapes keep their proportions.
+    private static func point(_ f: Touchpad.Finger) -> CGPoint {
+        CGPoint(x: CGFloat(f.x) * DoodleInk.aspect, y: CGFloat(1 - f.y))
     }
 
     private func frame(_ fingers: [Touchpad.Finger]) {
         guard held else { return }
+        if forDrawing, finger == nil, sketch(fingers) || !forEdges {
+            firstFrame = false
+            known = Set(fingers.map(\.id))
+            return
+        }
         // The trackpad only reports while it's touched, so the first report is often the finger landing.
         // One that was there before the key went down can still slide, but doesn't press a button.
         let resting = firstFrame ? Set(fingers.filter { !$0.landing }.map(\.id)) : []
@@ -302,7 +387,7 @@ final class TrackpadEdges {
         thawPointer()
     }
 
-    private func tick() {
+    func tick() {
         if haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
     }
 

@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class StashModel: ObservableObject {
     @Published var open = false
+    @Published var neon = true // follows the theme
     @Published var targeted = false
     @Published var files: [URL] = []
     var topInset: CGFloat = 32
@@ -113,6 +114,8 @@ final class CornerStash {
     var window: NSWindow { panel }
 
     private var screen: NSScreen? { NSScreen.screens.first }
+
+    func setNeon(_ on: Bool) { model.neon = on }
 
     func setEnabled(_ on: Bool) {
         guard on != enabled else { return }
@@ -357,6 +360,11 @@ struct StashView: View {
                     UnevenRoundedRectangle(bottomTrailingRadius: radius, style: .continuous)
                         .strokeBorder(model.targeted ? Color.accentColor : Color.white.opacity(0.08), lineWidth: model.targeted ? 2 : 1)
                 )
+                .overlay {
+                    if model.neon && !model.targeted {
+                        EdgeAura(shape: UnevenRoundedRectangle(bottomTrailingRadius: radius, style: .continuous), colors: Color.neonTrio, strength: 0.9)
+                    }
+                }
             if model.open {
                 content
                     .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .topLeading)))

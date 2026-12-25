@@ -58,7 +58,7 @@ enum IslandTab: String, Codable, CaseIterable {
 enum AnimationLevel: String, Codable, CaseIterable { case full, gentle, off }
 enum DisplayChoice: String, Codable, CaseIterable { case builtIn, main }
 
-enum ThemeName: String, Codable, CaseIterable { case cozy, classic }
+enum ThemeName: String, Codable, CaseIterable { case neon, cozy, classic }
 
 struct SavedPlaylist: Codable, Equatable, Identifiable {
     var id = UUID().uuidString
@@ -98,7 +98,7 @@ struct SettingsData: Codable, Equatable {
     var shadow = true
     var accentMode = AccentMode.artwork
     var customAccent: [Double] = [0.35, 0.78, 1.0]
-    var theme = ThemeName.cozy
+    var theme = ThemeName.neon
 
     // Home and tabs
     var showDate = true
@@ -165,7 +165,12 @@ struct SettingsData: Codable, Equatable {
     // Trackpad edges: hold a key, then slide or tap the edges
     var trackpadEdges = true
     var edgeKey = EdgeKey.rightCommand
-    var edgeTools = EdgeTool.standard   // along the top edge, left to right
+    var edgeTools = EdgeTool.standard   // along the top edge, left to right (as many as you like, up to 8)
+
+    // Draw to open: hold a key and draw a shape to open its app
+    var recordingFolder = "" // where screen recordings go; empty: see EdgeToolRunner.folder(for:)
+    var doodleKey = EdgeKey.rightOption
+    var doodles: [Doodle] = []
 
     // Live activities (shown around the closed notch)
     var musicActivity = true
@@ -248,6 +253,11 @@ final class Settings: ObservableObject {
             if !UserDefaults.standard.bool(forKey: "migrated.v4") {
                 if data.expandedWidth < 560 { data.expandedWidth = 560 } // room for five tabs beside the notch
                 UserDefaults.standard.set(true, forKey: "migrated.v4")
+            }
+            // The new Neon look, once; Cozy and Classic are still in Settings › Look.
+            if !UserDefaults.standard.bool(forKey: "migrated.v7") {
+                data.theme = .neon
+                UserDefaults.standard.set(true, forKey: "migrated.v7")
             }
             // Switch the old bright default colors to the warmer cozy ones.
             if !UserDefaults.standard.bool(forKey: "migrated.v3") {
