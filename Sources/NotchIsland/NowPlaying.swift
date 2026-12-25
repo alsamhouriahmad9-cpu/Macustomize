@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 import SwiftUI
 
 struct TrackInfo: Equatable {
@@ -54,6 +55,44 @@ final class NowPlayingMonitor: ObservableObject {
 
     var isPlaying: Bool { track?.playing ?? false }
 
+    /// When each player last started playing (only touched on the player's queue).
+    nonisolated(unsafe) private static var playStarts: [String: Date] = [:]
+    /// When each player was last seen playing, and the last song from an app read through macOS
+    /// (only touched on the player's queue).
+    nonisolated(unsafe) private static var lastPlayed: [String: Date] = [:]
+    nonisolated(unsafe) private static var lastOthers: [String: TrackInfo] = [:]
+    nonisolated(unsafe) private static var readThisRound: String?
+
+    /// Whether an app (or one of its helper processes) is sending sound out right now.
+    nonisolated static func makingSound(_ bundle: String) -> Bool {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
+                                              mScope: kAudioObjectPropertyScopeGlobal,
+                                              mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr, size > 0 else { return false }
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == noErr else { return false }
+        for id in ids {
+            var a = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyBundleID,
+                                               mScope: kAudioObjectPropertyScopeGlobal,
+                                               mElement: kAudioObjectPropertyElementMain)
+            var name: Unmanaged<CFString>?
+            var sz = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            guard AudioObjectGetPropertyData(id, &a, 0, nil, &sz, &name) == noErr,
+                  let n = name?.takeRetainedValue() as String?, n.hasPrefix(bundle) else { continue }
+            a.mSelector = kAudioProcessPropertyIsRunningOutput
+            var on: UInt32 = 0
+            sz = UInt32(MemoryLayout<UInt32>.size)
+            if AudioObjectGetPropertyData(id, &a, 0, nil, &sz, &on) == noErr, on != 0 { return true }
+        }
+        return false
+    }
+
+    /// A remembered song (not read this time), which mustn't keep itself "playing".
+    nonisolated private static func isStandIn(_ t: TrackInfo, results: [TrackInfo]) -> Bool {
+        t.viaSystem && !isBrowser(t.source) && t.source != readThisRound
+    }
     nonisolated static let music = "com.apple.Music"
     nonisolated static let spotify = "com.spotify.client"
     nonisolated static let chrome = "com.google.Chrome"
@@ -126,14 +165,43 @@ final class NowPlayingMonitor: ObservableObject {
                 return r.track
             }
             var all = results
+            var readNow: String?
             // Anything else playing: only if no player we read directly already has it.
             if includeSystemNow, let s = Self.system.current(),
                ![Self.spotify, Self.music].contains(s.source),
                !(results.contains { $0.playing } && !s.playing),
                !results.contains(where: { $0.playing && Self.isBrowser($0.source) }) {
                 all.append(s)
+                readNow = s.source
             }
-            let best = all.first(where: \.playing) ?? all.first
+            Self.readThisRound = readNow
+            let now = Date()
+            // macOS names only one "current" player, and it flips between open players (Spotify,
+            // Anghami, the YouTube app). Remember each app's last song, and keep it while the app is
+            // open; it counts as playing if it was seen playing in the last few seconds.
+            for t in all where t.viaSystem && !Self.isBrowser(t.source) { Self.lastOthers[t.source] = t }
+            for (id, t) in Self.lastOthers where !all.contains(where: { $0.source == id }) {
+                guard NSWorkspace.shared.runningApplications.contains(where: { $0.localizedName == t.appName }) else {
+                    Self.lastOthers[id] = nil; continue
+                }
+                var stand = t
+                // Sound coming out of the app settles it; otherwise, playing if seen playing just now.
+                let recent = Self.makingSound(id)
+                    || now.timeIntervalSince(Self.lastPlayed[id] ?? .distantPast) < 15
+                if stand.playing != recent { stand.setPlaying(recent, at: now) }
+                all.append(stand)
+            }
+            // Two players at once (Spotify and Anghami, say): show the one you pressed play on last.
+            for t in all {
+                if t.playing {
+                    if Self.playStarts[t.source] == nil { Self.playStarts[t.source] = now }
+                    if !Self.isStandIn(t, results: results) || Self.makingSound(t.source) { Self.lastPlayed[t.source] = now }
+                } else { Self.playStarts[t.source] = nil }
+            }
+            for id in Self.playStarts.keys where !all.contains(where: { $0.source == id }) { Self.playStarts[id] = nil }
+            // Nothing playing: stay on the player you used last, not whichever comes first.
+            let best = all.filter(\.playing).max { (Self.playStarts[$0.source] ?? .distantPast) < (Self.playStarts[$1.source] ?? .distantPast) }
+                ?? all.max { (Self.lastPlayed[$0.source] ?? .distantPast) < (Self.lastPlayed[$1.source] ?? .distantPast) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     if self?.blockedBrowser != blocked { self?.blockedBrowser = blocked }
@@ -446,6 +514,41 @@ final class NowPlayingMonitor: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 MainActor.assumeIsolated { self?.refresh() }
             }
+        }
+    }
+
+    nonisolated static let anghami = "com.anghami.anghami"
+
+    /// Whether Anghami is installed, for its switch button.
+    var canGoToAnghami: Bool {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.anghami) != nil
+    }
+
+    /// Whether this card is YouTube (a browser tab or the YouTube app).
+    func isYouTube(_ t: TrackInfo) -> Bool {
+        Self.isBrowser(t.source) || t.appName.localizedCaseInsensitiveContains("youtube")
+    }
+
+    /// Pauses what's playing and brings Anghami forward (opening it if needed), ready to play.
+    /// Anghami's Mac app can't be told to play from outside: macOS hands any "play" to Spotify
+    /// instead, so one press of play in Anghami continues.
+    func switchToAnghami() {
+        preferYouTube = false
+        let current = track
+        if current?.playing == true, current?.source != Self.anghami {
+            if current?.source == Self.spotify {
+                queue.async { _ = Self.run("tell application id \"\(Self.spotify)\" to pause") }
+            } else {
+                send("pause", refreshAfter: false)
+            }
+        }
+        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: Self.anghami).first {
+            Self.bringForward(app)
+        } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.anghami) {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            MainActor.assumeIsolated { self?.refresh() }
         }
     }
 
@@ -804,6 +907,11 @@ final class SystemNowPlaying: @unchecked Sendable {
     private var lastArt: Data?
     private var lastArtID = ""
     private var failures = 0
+    // For players that report only the song (Anghami): our own clock, and details looked up once per song.
+    private var ownClockKey = ""
+    private var ownClockPosition = 0.0
+    private var ownClockAt = Date()
+    private var looked: [String: (art: String?, duration: Double)] = [:]
 
     private var helper: String? {
         Bundle.main.path(forResource: "NowPlayingHelper", ofType: "dylib")
@@ -866,12 +974,59 @@ final class SystemNowPlaying: @unchecked Sendable {
             (title, artist) = NowPlayingMonitor.cleanYouTube(title: rawTitle, channel: artist)
         }
         if artist.isEmpty { artist = app }
+        // Some players leave the play speed at 0 while playing (Anghami); macOS's own flag knows better.
+        let rate = o["rate"] as? Double ?? 0
+        let playing = rate > 0 || (o["isPlaying"] as? Bool ?? false)
+        var position = o["elapsed"] as? Double ?? 0
+        var duration = o["duration"] as? Double ?? 0
+        var artURL: String?
+        if duration <= 0 && position <= 0 && rate <= 0 && artist != app {
+            // Only the song's name: look up its length and cover, and keep time ourselves.
+            let key = title + "|" + artist
+            if looked[key] == nil { looked[key] = Self.lookUp(title: title, artist: artist) }
+            duration = looked[key]?.duration ?? 0
+            if lastArt == nil { artURL = looked[key]?.art }
+            if key != ownClockKey {
+                ownClockKey = key; ownClockPosition = 0; ownClockAt = readAt
+            } else if ownClockPlaying {
+                ownClockPosition += readAt.timeIntervalSince(ownClockAt)
+            }
+            ownClockAt = readAt
+            ownClockPlaying = playing
+            position = duration > 0 ? min(ownClockPosition, duration) : ownClockPosition
+        }
         return TrackInfo(
             source: bundle, title: title, artist: artist,
-            playing: (o["rate"] as? Double ?? 0) > 0, shuffle: false, repeating: false, volume: 100,
-            position: o["elapsed"] as? Double ?? 0,
-            duration: o["duration"] as? Double ?? 0,
+            playing: playing, shuffle: false, repeating: false, volume: 100,
+            position: position,
+            duration: duration,
             fetchedAt: readAt,
+            artworkURL: artURL,
             viaSystem: true, appName: app, artworkData: lastArt)
+    }
+
+    private var ownClockPlaying = false
+
+    /// The song's length and cover from Deezer's public search (no account), once per song.
+    private static func lookUp(title: String, artist: String) -> (art: String?, duration: Double) {
+        let clean = title.replacingOccurrences(of: #"\s*[\(\[].*?[\)\]]"#, with: "", options: .regularExpression)
+        var c = URLComponents(string: "https://api.deezer.com/search")!
+        c.queryItems = [.init(name: "q", value: "track:\"\(clean)\" artist:\"\(artist)\""), .init(name: "limit", value: "1")]
+        guard let url = c.url else { return (nil, 0) }
+        var req = URLRequest(url: url, timeoutInterval: 6)
+        req.setValue("Macustomize (macOS app)", forHTTPHeaderField: "User-Agent")
+        let done = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var result: (art: String?, duration: Double) = (nil, 0)
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            if let data, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let first = (o["data"] as? [[String: Any]])?.first {
+                let album = first["album"] as? [String: Any]
+                result = (album?["cover_xl"] as? String ?? album?["cover_big"] as? String,
+                          Double(first["duration"] as? Int ?? 0))
+            }
+            done.signal()
+        }.resume()
+        _ = done.wait(timeout: .now() + 7)
+        return result
     }
 }

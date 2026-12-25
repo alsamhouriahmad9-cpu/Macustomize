@@ -11,6 +11,8 @@
 
 typedef void (*GetInfo)(dispatch_queue_t, void (^)(NSDictionary *));
 typedef void (*GetPID)(dispatch_queue_t, void (^)(int));
+typedef void (*GetIsPlaying)(dispatch_queue_t, void (^)(Boolean));
+static GetIsPlaying isPlayingFn = NULL;
 typedef Boolean (*SendCmd)(int, id);
 typedef void (*SetTime)(double);
 typedef Boolean (*SendToApp)(int, id, id, id, int, dispatch_queue_t, void (^)(int, id));
@@ -27,6 +29,13 @@ static NSString *current(GetInfo info, GetPID pid) {
     pid(dispatch_get_global_queue(0, 0), ^(int x) { p = x; dispatch_semaphore_signal(s); });
     dispatch_semaphore_wait(s, dispatch_time(DISPATCH_TIME_NOW, 1.5 * NSEC_PER_SEC));
     NSRunningApplication *app = p > 0 ? [NSRunningApplication runningApplicationWithProcessIdentifier:p] : nil;
+    // Whether macOS lists the app as playing. Some players (Anghami) leave the play speed at 0 even
+    // while playing, so this is the better answer for them.
+    __block int playingFlag = -1;
+    if (isPlayingFn) {
+        isPlayingFn(dispatch_get_global_queue(0, 0), ^(Boolean b) { playingFlag = b ? 1 : 0; dispatch_semaphore_signal(s); });
+        dispatch_semaphore_wait(s, dispatch_time(DISPATCH_TIME_NOW, 1.5 * NSEC_PER_SEC));
+    }
 
     NSMutableDictionary *o = [NSMutableDictionary dictionary];
     o[@"bundle"] = app.bundleIdentifier ?: @"";
@@ -35,6 +44,7 @@ static NSString *current(GetInfo info, GetPID pid) {
     o[@"artist"] = d[@"kMRMediaRemoteNowPlayingInfoArtist"] ?: @"";
     o[@"duration"] = d[@"kMRMediaRemoteNowPlayingInfoDuration"] ?: @0;
     o[@"rate"] = d[@"kMRMediaRemoteNowPlayingInfoPlaybackRate"] ?: @0;
+    if (playingFlag >= 0) o[@"isPlaying"] = @(playingFlag == 1);
     // elapsed time was true at "Timestamp": move it on to now
     double el = [d[@"kMRMediaRemoteNowPlayingInfoElapsedTime"] doubleValue];
     NSDate *ts = d[@"kMRMediaRemoteNowPlayingInfoTimestamp"];
@@ -56,6 +66,7 @@ __attribute__((visibility("default"))) void notchisland_nowplaying_loop(void) {
     void *h = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW);
     GetInfo info = (GetInfo)dlsym(h, "MRMediaRemoteGetNowPlayingInfo");
     GetPID pid = (GetPID)dlsym(h, "MRMediaRemoteGetNowPlayingApplicationPID");
+    isPlayingFn = (GetIsPlaying)dlsym(h, "MRMediaRemoteGetNowPlayingApplicationIsPlaying");
     SendCmd cmd = (SendCmd)dlsym(h, "MRMediaRemoteSendCommand");
     SetTime seek = (SetTime)dlsym(h, "MRMediaRemoteSetElapsedTime");
     SendToApp toApp = (SendToApp)dlsym(h, "MRMediaRemoteSendCommandToApp");

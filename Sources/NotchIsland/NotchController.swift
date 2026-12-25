@@ -21,6 +21,7 @@ final class IslandModel: ObservableObject {
     @Published var screenshot: Screenshot? // the screenshot you just took, shown in the island
     @Published var peek: Peek?             // the closed island grows for a moment to show this
     @Published var hovering = false        // pointer is on the notch, about to open
+    @Published var edge: EdgeHUD?          // a trackpad edge is in use: brightness, volume or its buttons
 
     struct Peek: Equatable {
         let id = UUID()
@@ -76,7 +77,7 @@ final class IslandModel: ObservableObject {
 
     private var sideCancel: AnyCancellable?
 
-    var isOpen: Bool { expanded }
+    var isOpen: Bool { expanded && edge == nil }
 
     /// The tab to draw: falls back to Home if the chosen tab was turned off.
     var currentTab: IslandTab { settings.enabledTabs.contains(tab) ? tab : .home }
@@ -163,6 +164,7 @@ final class IslandModel: ObservableObject {
             return CGSize(width: w, height: h)
         }
         var w = notchSize.width + 2 * Self.topRadius.collapsed
+        if edge != nil { return CGSize(width: w + 2 * 60, height: notchSize.height + EdgeHUDView.drop) }
         if let peek {
             // Grows below the notch, like a sneak peek.
             w += 2 * 92
@@ -295,6 +297,7 @@ final class NotchController {
     private var hotKey: HotKey?
     private var keyboardOpen = false        // opened with the shortcut: stays open until you close it
     private var hiddenForFullScreen = false
+    private let edges = TrackpadEdges()
     private lazy var stash = CornerStash(level: NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3))
 
     init() {
@@ -360,6 +363,7 @@ final class NotchController {
         screenshots.onNew = { [weak self] url in self?.screenshotTaken(url) }
         setUpPeeks()
         setUpStash()
+        setUpEdges()
 
         ambient.volume = settings.data.ambientVolume
         settings.$data.map(\.ambientVolume).removeDuplicates().sink { [weak self] v in
@@ -776,6 +780,61 @@ final class NotchController {
             setExpanded(true)
         } else {
             showFlash(.phase(next), for: 4)
+        }
+    }
+
+    // MARK: Trackpad edges
+
+    private func setUpEdges() {
+        edges.show = { [weak self] hud in
+            guard let self, self.model.edge != hud else { return }
+            // Hidden for a full-screen app: come out just for this, then go back.
+            if self.hiddenForFullScreen {
+                if hud != nil { self.panel.orderFrontRegardless(); self.fixedSpace.hold(self.panel) }
+                else if !self.model.expanded { self.panel.orderOut(nil) }
+            }
+            self.model.edge = hud
+        }
+        edges.perform = { [weak self] action in
+            // After the slider view has gone.
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.perform(action) } }
+        }
+        settings.$data.sink { [weak self] d in
+            MainActor.assumeIsolated {
+                guard let edges = self?.edges else { return }
+                edges.key = d.edgeKey
+                edges.actions = d.edgeButtons
+                edges.haptics = d.haptics
+            }
+        }.store(in: &bag)
+        settings.$data.map(\.trackpadEdges).removeDuplicates().sink { [weak self] on in
+            MainActor.assumeIsolated { self?.edges.setEnabled(on) }
+        }.store(in: &bag)
+    }
+
+    private func perform(_ action: EdgeAction) {
+        switch action {
+        case .playPause: player.togglePlay()
+        case .next: player.next()
+        case .previous: player.previous()
+        case .mute:
+            let on = !SystemVolume.muted
+            SystemVolume.setMuted(on)
+            peek(.init(icon: on ? "speaker.slash.fill" : "speaker.wave.2.fill", title: on ? "Muted" : "Sound on"), seconds: 1.2)
+        case .screenshot:
+            // Once the buttons have left the notch, so they aren't in the picture.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                MainActor.assumeIsolated {
+                    if !ScreenshotWatcher.capture() {
+                        self?.peek(.init(icon: "camera.fill", tint: .orange, title: "Allow Screen Recording",
+                                         subtitle: "Then reopen Macustomize"), seconds: 4)
+                    }
+                }
+            }
+        case .missionControl: NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mission Control.app"))
+        case .island: toggleFromKeyboard()
+        case .focus: focus.toggle()
+        case .none: break
         }
     }
 

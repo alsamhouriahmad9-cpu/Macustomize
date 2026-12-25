@@ -39,6 +39,23 @@ final class ScreenshotWatcher {
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop", isDirectory: true)
     }
 
+    /// Captures the whole screen now, into your screenshot folder (where the watcher picks it up).
+    /// macOS asks once for Screen Recording; false until you allow it.
+    static func capture() -> Bool {
+        guard CGPreflightScreenCaptureAccess() else {
+            CGRequestScreenCaptureAccess()
+            return false
+        }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        let file = screenshotFolder().appendingPathComponent("Screenshot \(f.string(from: Date())).png")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-m", file.path] // the main display, with the usual camera sound
+        return (try? p.run()) != nil
+    }
+
     private func watchCurrentFolder() {
         source?.cancel()
         source = nil

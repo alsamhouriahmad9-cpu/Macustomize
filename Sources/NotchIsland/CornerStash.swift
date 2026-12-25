@@ -84,6 +84,7 @@ final class CornerStash {
     private var draggingOut: Bool { dragFromStash && NSEvent.pressedMouseButtons != 0 }
     private var dwell: DispatchWorkItem?
     private var pointerPoll: Timer?
+    private var peekTimeout: DispatchWorkItem?
     private var peekSpent = false // one sad peek per visit to the corner
     private var closing: DispatchWorkItem?
     private var folderWatch: DispatchSourceFileSystemObject?
@@ -265,15 +266,24 @@ final class CornerStash {
         peekSpent = true
         panel.ignoresMouseEvents = false // so it can be clicked
         withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { model.peeking = true }
+        // Not clicked within 2 seconds: put the tab away again.
+        peekTimeout?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.peekTimeout = nil; self?.endPeek() }
+        }
+        peekTimeout = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: w)
     }
 
     private func endPeek() {
+        peekTimeout?.cancel(); peekTimeout = nil
         guard model.peeking else { return }
         withAnimation(.spring(response: 0.34, dampingFraction: 1)) { model.peeking = false }
         if !model.open { panel.ignoresMouseEvents = true }
     }
 
     func setOpen(_ on: Bool) {
+        if on { peekTimeout?.cancel(); peekTimeout = nil }
         if on, model.peeking {
                 model.peeking = false
         }

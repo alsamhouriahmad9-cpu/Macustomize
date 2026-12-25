@@ -130,7 +130,9 @@ struct CollapsedView: View {
         let activity = model.activity(player)
         let phaseColor = focus.phase.isBreak ? settings.breakColor : settings.focusColor
 
-        if activity == .peek, let peek = model.peek {
+        if let edge = model.edge {
+            EdgeHUDView(hud: edge, notch: model.notchSize, accent: settings.accent(artwork: player.accent))
+        } else if activity == .peek, let peek = model.peek {
             PeekView(peek: peek, notch: model.notchSize)
                 .id(peek.id.uuidString)
         } else {
@@ -637,6 +639,27 @@ struct NowPlayingCard: View {
         }
     }
 
+    /// One button split in two, Spotify and Anghami by their logos, and a small YouTube logo beside it.
+    /// The half for the player already on the card just opens that app.
+    @ViewBuilder private var switchButtons: some View {
+        let onSpotify = track.source == NowPlayingMonitor.spotify
+        let onAnghami = track.source == NowPlayingMonitor.anghami
+        HStack(spacing: 6) {
+            SplitSwitch(halves: [
+                .init(id: NowPlayingMonitor.spotify, name: "Spotify",
+                      help: onSpotify ? "Open Spotify" : "Pause this and play Spotify",
+                      action: onSpotify ? player.showSource : player.switchToSpotify),
+                .init(id: NowPlayingMonitor.anghami, name: "Anghami",
+                      help: onAnghami ? "Open Anghami" : "Pause this and open Anghami",
+                      action: onAnghami ? player.showSource : player.switchToAnghami),
+            ])
+            if !player.isYouTube(track) && player.canGoToYouTube {
+                SwitchDot(fill: Color(red: 1, green: 0, blue: 0), symbol: "play.fill", symbolColor: .white,
+                          help: "Pause this and go back to your YouTube video", action: player.switchToYouTube)
+            }
+        }
+    }
+
     /// Title, artist and controls.
     private var info: some View {
                 VStack(alignment: .leading, spacing: 2) {
@@ -648,16 +671,11 @@ struct NowPlayingCard: View {
                         }
                         .buttonStyle(PressStyle())
                         .help(track.source == NowPlayingMonitor.spotify ? "Open Spotify" : "Go to this video")
-                        if track.source != NowPlayingMonitor.spotify {
-                            Spacer(minLength: 0)
-                            if track.isAd {
-                                SkipAdButton(ready: track.canSkipAd, action: player.skipAd)
-                            }
-                            BackToSpotifyButton(action: player.switchToSpotify)
-                        } else if player.canGoToYouTube {
-                            Spacer(minLength: 0)
-                            BackToYouTubeButton(action: player.switchToYouTube)
+                        Spacer(minLength: 0)
+                        if track.isAd {
+                            SkipAdButton(ready: track.canSkipAd, action: player.skipAd)
                         }
+                        switchButtons
                     }
                     Text(track.artist)
                         .font(.system(size: 13))
@@ -820,46 +838,81 @@ struct SkipAdButton: View {
     }
 }
 
-/// Shown while Spotify plays (if a YouTube video was playing before): pauses Spotify and resumes it.
-struct BackToYouTubeButton: View {
-    let action: () -> Void
+/// One capsule with a half per installed player, each showing only that app's logo.
+struct SplitSwitch: View {
+    struct Half: Identifiable {
+        let id: String // the app's bundle id
+        let name: String
+        let help: String
+        let action: () -> Void
+    }
+    let halves: [Half]
+
+    /// The apps' own icons, read once from the installed apps.
+    private static var icons: [String: NSImage] = [:]
+    private static func icon(_ id: String) -> NSImage? {
+        if let i = icons[id] { return i }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
+        // The icon file itself: the system's version comes tinted when the Mac's icon style is.
+        let name = Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleIconFile") as? String ?? ""
+        let file = url.appendingPathComponent("Contents/Resources/" + (name.hasSuffix(".icns") ? name : name + ".icns"))
+        let i = NSImage(contentsOf: file) ?? NSWorkspace.shared.icon(forFile: url.path)
+        icons[id] = i
+        return i
+    }
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: "play.fill").font(.system(size: 8, weight: .bold))
-                Text("YouTube").font(.system(size: 11, weight: .semibold))
+        let shown = halves.compactMap { h in Self.icon(h.id).map { (half: h, icon: $0) } }
+        if !shown.isEmpty {
+            HStack(spacing: 0) {
+                ForEach(shown, id: \.half.id) { item in
+                    if item.half.id != shown[0].half.id {
+                        Rectangle().fill(.white.opacity(0.25)).frame(width: 1)
+                    }
+                    Button(action: item.half.action) {
+                        // Both icons are a logo on black, so they blend into the black capsule.
+                        Image(nsImage: item.icon)
+                            .resizable().interpolation(.high)
+                            .frame(width: 28, height: 28)
+                            .frame(width: 32, height: 22)
+                            // Spotify's icon is on a very dark grey, not quite black.
+                            .background(item.half.id == NowPlayingMonitor.spotify ? Color(red: 0.07, green: 0.07, blue: 0.07) : .black)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(TileStyle())
+                    .help(item.half.help)
+                    .accessibilityLabel(item.half.help)
+                }
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(Capsule().fill(Color(red: 1, green: 0.0, blue: 0.0)))
-            .contentShape(Capsule())
+            .frame(height: 22)
+            .background(Color.black)
+            .clipShape(Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.25), lineWidth: 1).allowsHitTesting(false))
         }
-        .buttonStyle(PressStyle())
-        .help("Pause Spotify and go back to your YouTube video")
-        .accessibilityLabel("Switch to YouTube")
     }
 }
 
-/// Shown while YouTube (or another app) is playing: pauses it and resumes Spotify.
-struct BackToSpotifyButton: View {
+/// A small logo for a second player, tucked in the corner.
+struct SwitchDot: View {
+    let fill: Color
+    let symbol: String
+    let symbolColor: Color
+    let help: String
     let action: () -> Void
-    private let green = Color(red: 0.12, green: 0.84, blue: 0.38)
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: "play.fill").font(.system(size: 8, weight: .bold))
-                Text("Spotify").font(.system(size: 11, weight: .semibold))
-            }
-            .foregroundStyle(.black)
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(Capsule().fill(green))
-            .contentShape(Capsule())
+            Image(systemName: symbol)
+                .font(.system(size: 7, weight: .heavy))
+                .foregroundStyle(symbolColor)
+                .offset(x: 0.5)
+                .frame(width: 23, height: 16)
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(fill))
+                .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .help("Pause this and play Spotify")
-        .accessibilityLabel("Switch to Spotify")
+        .help(help)
+        .accessibilityLabel(help)
     }
 }
 

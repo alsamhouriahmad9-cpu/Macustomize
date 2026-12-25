@@ -162,6 +162,11 @@ struct SettingsData: Codable, Equatable {
     var swipeGestures = true
     var hoverGrow = true
 
+    // Trackpad edges: hold a key, then slide or tap the edges
+    var trackpadEdges = true
+    var edgeKey = EdgeKey.rightCommand
+    var edgeButtons: [EdgeAction] = [.screenshot, .playPause, .island]   // left, middle, right
+
     // Live activities (shown around the closed notch)
     var musicActivity = true
     var chargingActivity = true

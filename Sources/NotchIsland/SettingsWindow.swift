@@ -226,6 +226,7 @@ struct SettingEntry: Identifiable {
     static let all: [SettingEntry] = [
         .init(title: "Automatic timing", page: .spotify, part: "Lyrics", keywords: "lyrics delay sync learn auto"),
         .init(title: "Other apps (YouTube app, Netflix, podcasts…)", page: .spotify, part: "Players", keywords: "youtube app web app netflix podcasts now playing other"),
+        .init(title: "Trackpad edges", page: .tools, part: "Trackpad edges", keywords: "brightness volume slider dimmer trackpad touchpad gesture buttons command key"),
         .init(title: "Corner stash", page: .widgets, part: "Corner stash", keywords: "stash corner pocket files drop keep top left"),
         .init(title: "YouTube in Chrome or Safari", page: .spotify, part: "Players", keywords: "youtube browser chrome safari video music player"),
         .init(title: "Background glow", page: .appearance, part: "Background", keywords: "background colour color orange amber tint glow"),
@@ -455,6 +456,8 @@ struct SettingsView: View {
             MusicExtras(settings: settings, player: player)
             SpotifyPage(settings: settings, player: player, draft: draft)
         case .tools:
+            part("Trackpad edges", "rectangle.and.hand.point.up.left.fill")
+            EdgesPage(settings: settings)
             part("Screenshots", "camera.viewfinder")
             ScreenshotsPage(settings: settings)
             part("Shelf", "tray.full")
@@ -1393,6 +1396,67 @@ private struct ShelfPage: View {
                 Hint("Drag any file onto the notch to park it on the shelf, then drag it out wherever you need it. The files themselves never move; clearing the shelf just forgets them.")
             }
         }
+    }
+}
+
+private struct EdgesPage: View {
+    @ObservedObject var settings: Settings
+
+    var body: some View {
+        Section {
+            Toggle("Trackpad edges", isOn: $settings.data.trackpadEdges)
+            if settings.data.trackpadEdges {
+                Picker("Hold", selection: $settings.data.edgeKey) {
+                    ForEach(EdgeKey.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                pad
+                ForEach(0..<3, id: \.self) { i in
+                    Picker(["Top left", "Top middle", "Top right"][i], selection: button(i)) {
+                        ForEach(EdgeAction.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
+                    }
+                }
+            }
+            Hint("Hold the key, then slide along the trackpad's left edge for brightness or the right edge for volume, or tap the top edge for a button. Let go of the key and it's a normal trackpad again. Screenshot captures the whole screen right away; the first time, macOS asks you to allow Screen Recording.")
+        }
+    }
+
+    private func button(_ i: Int) -> Binding<EdgeAction> {
+        Binding(get: { settings.data.edgeButtons.indices.contains(i) ? settings.data.edgeButtons[i] : .none },
+                set: { new in
+                    var b = settings.data.edgeButtons
+                    while b.count < 3 { b.append(.none) }
+                    b[i] = new
+                    settings.data.edgeButtons = b
+                })
+    }
+
+    /// A little trackpad showing what's where.
+    private var pad: some View {
+        let line = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        return VStack(spacing: 5) {
+            HStack(spacing: 5) {
+                ForEach(0..<3, id: \.self) { i in
+                    Image(systemName: button(i).wrappedValue.icon)
+                        .frame(maxWidth: .infinity).frame(height: 22)
+                        .background(line.fill(Color.accentColor.opacity(0.18)))
+                }
+            }
+            HStack(spacing: 5) {
+                Image(systemName: "sun.max.fill")
+                    .frame(width: 24).frame(maxHeight: .infinity)
+                    .background(line.fill(Color.accentColor.opacity(0.35)))
+                line.fill(Color.secondary.opacity(0.08))
+                Image(systemName: "speaker.wave.2.fill")
+                    .frame(width: 24).frame(maxHeight: .infinity)
+                    .background(line.fill(Color.accentColor.opacity(0.35)))
+            }
+        }
+        .font(.system(size: 11, weight: .semibold))
+        .padding(6)
+        .frame(width: 230, height: 140)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.secondary.opacity(0.35)))
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
     }
 }
 
