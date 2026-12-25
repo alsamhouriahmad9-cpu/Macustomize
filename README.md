@@ -57,7 +57,7 @@ Apple only checks apps from people with a paid developer membership. This is a f
 
 Macustomize lives in the menu bar (the icon with the three sliders). Click it for Settings.
 
-**Needs:** macOS 14 Sonoma or later. Made for Macs with a notch; on other Macs it shows as a pill at the top of the screen.
+**Needs:** macOS 14 Sonoma or later, on an Apple silicon Mac. Made for Macs with a notch; on other Macs it shows as a pill at the top of the screen.
 
 ### Permissions it may ask for
 
