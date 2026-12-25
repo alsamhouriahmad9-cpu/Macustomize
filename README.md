@@ -13,7 +13,7 @@
 - **Focus timer.** A Pomodoro timer with focus and break colors, and optional ambient sounds (rain, fire, waves).
 - **Shelf.** Drag files onto the notch to keep them handy; drag them out again when you need them.
 - **Corner stash.** Rest the pointer in the top-left corner and click the little Stash tab, or drag a file to the corner: a pocket for files you want to keep (copies go to Documents › Stash).
-- **Trackpad edges.** Hold a key (right ⌘, or one you pick) and slide along the trackpad's left edge for brightness or the right edge for volume, or tap the top edge for three buttons you choose. Let go and it's a normal trackpad.
+- **Trackpad edges.** Hold a key (right ⌘, or one you pick) and slide the trackpad's left edge for brightness or the right edge for volume, or tap the top edge for five tools you choose: copy text from anything on screen (or a QR code's link), screenshots, screen recording, a color picker, switching speakers, keeping the Mac awake, light/dark mode, locking, opening an app or running a shortcut.
 - **Clipboard history.** The text you copy, ready to copy again. Anything a password manager marks as secret is skipped.
 - **Live activities.** Charging animation, battery, AirPods and Bluetooth connections, AirDrop arrivals, screenshots.
 - **Easy to start.** A short welcome guide on first launch helps you pick a look, the features you want and how the island opens.
@@ -57,7 +57,7 @@ Macustomize lives in the menu bar (the icon with the three sliders). Click it fo
 
 - **Automation** (Spotify, Music, Chrome, Safari): to show what's playing and control it.
 - **Bluetooth**: to show when your AirPods or other devices connect.
-- **Screen Recording** (optional): only for the Screenshot button on the trackpad's edge.
+- **Screen Recording** (optional): only for the trackpad edge's screenshot, recording and text tools.
 
 Everything stays on your Mac, apart from looking up lyrics (LRCLIB) and song details (Deezer), and Spotify if you sign in.
 

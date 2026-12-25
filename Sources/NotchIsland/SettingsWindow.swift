@@ -226,7 +226,7 @@ struct SettingEntry: Identifiable {
     static let all: [SettingEntry] = [
         .init(title: "Automatic timing", page: .spotify, part: "Lyrics", keywords: "lyrics delay sync learn auto"),
         .init(title: "Other apps (YouTube app, Netflix, podcasts…)", page: .spotify, part: "Players", keywords: "youtube app web app netflix podcasts now playing other"),
-        .init(title: "Trackpad edges", page: .tools, part: "Trackpad edges", keywords: "brightness volume slider dimmer trackpad touchpad gesture buttons command key"),
+        .init(title: "Trackpad edges", page: .tools, part: "Trackpad edges", keywords: "brightness volume slider dimmer trackpad touchpad gesture buttons command key tools copy text ocr qr record color picker speakers awake dark lock shortcut app"),
         .init(title: "Corner stash", page: .widgets, part: "Corner stash", keywords: "stash corner pocket files drop keep top left"),
         .init(title: "YouTube in Chrome or Safari", page: .spotify, part: "Players", keywords: "youtube browser chrome safari video music player"),
         .init(title: "Background glow", page: .appearance, part: "Background", keywords: "background colour color orange amber tint glow"),
@@ -1406,57 +1406,81 @@ private struct EdgesPage: View {
         Section {
             Toggle("Trackpad edges", isOn: $settings.data.trackpadEdges)
             if settings.data.trackpadEdges {
+                pad
                 Picker("Hold", selection: $settings.data.edgeKey) {
                     ForEach(EdgeKey.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                pad
-                ForEach(0..<3, id: \.self) { i in
-                    Picker(["Top left", "Top middle", "Top right"][i], selection: button(i)) {
-                        ForEach(EdgeAction.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
-                    }
-                }
+                ForEach(settings.data.edgeTools.indices, id: \.self) { i in row(i) }
             }
-            Hint("Hold the key, then slide along the trackpad's left edge for brightness or the right edge for volume, or tap the top edge for a button. Let go of the key and it's a normal trackpad again. Screenshot captures the whole screen right away; the first time, macOS asks you to allow Screen Recording.")
+            Hint("Hold the key, then slide the trackpad's left edge for brightness or the right edge for volume, or tap the top edge for a tool. Let go of the key and it's a normal trackpad again. The first time you use a screenshot, recording or text tool, macOS asks you to allow Screen Recording.")
         }
     }
 
-    private func button(_ i: Int) -> Binding<EdgeAction> {
-        Binding(get: { settings.data.edgeButtons.indices.contains(i) ? settings.data.edgeButtons[i] : .none },
-                set: { new in
-                    var b = settings.data.edgeButtons
-                    while b.count < 3 { b.append(.none) }
-                    b[i] = new
-                    settings.data.edgeButtons = b
-                })
+    @ViewBuilder private func row(_ i: Int) -> some View {
+        Picker("Tool \(i + 1)", selection: tool(i).action) {
+            ForEach(EdgeAction.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
+        }
+        .onChange(of: tool(i).wrappedValue.action) { tool(i).target.wrappedValue = "" }
+        switch tool(i).wrappedValue.action {
+        case .app:
+            LabeledContent("App for tool \(i + 1)") {
+                Button(tool(i).wrappedValue.target.isEmpty ? "Choose…" : FileManager.default.displayName(atPath: tool(i).wrappedValue.target)) { chooseApp(i) }
+            }
+        case .shortcut:
+            TextField("Shortcut for tool \(i + 1)", text: tool(i).target, prompt: Text("Its name in the Shortcuts app"))
+        default: EmptyView()
+        }
+    }
+
+    private func tool(_ i: Int) -> Binding<EdgeTool> {
+        Binding(get: { settings.data.edgeTools.indices.contains(i) ? settings.data.edgeTools[i] : EdgeTool(action: .none) },
+                set: { if settings.data.edgeTools.indices.contains(i) { settings.data.edgeTools[i] = $0 } })
+    }
+
+    private func chooseApp(_ i: Int) {
+        let p = NSOpenPanel()
+        p.directoryURL = URL(fileURLWithPath: "/Applications")
+        p.allowedContentTypes = [.application]
+        p.prompt = "Choose"
+        if p.runModal() == .OK, let u = p.url { tool(i).target.wrappedValue = u.path }
     }
 
     /// A little trackpad showing what's where.
     private var pad: some View {
-        let line = RoundedRectangle(cornerRadius: 6, style: .continuous)
-        return VStack(spacing: 5) {
-            HStack(spacing: 5) {
-                ForEach(0..<3, id: \.self) { i in
-                    Image(systemName: button(i).wrappedValue.icon)
-                        .frame(maxWidth: .infinity).frame(height: 22)
-                        .background(line.fill(Color.accentColor.opacity(0.18)))
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                ForEach(settings.data.edgeTools.indices, id: \.self) { i in
+                    let t = settings.data.edgeTools[i]
+                    zone(t.action.colors) {
+                        if let icon = t.appIcon { Image(nsImage: icon).resizable().frame(width: 18, height: 18) }
+                        else { Image(systemName: t.action.icon) }
+                    }
+                    .frame(height: 28)
                 }
             }
-            HStack(spacing: 5) {
-                Image(systemName: "sun.max.fill")
-                    .frame(width: 24).frame(maxHeight: .infinity)
-                    .background(line.fill(Color.accentColor.opacity(0.35)))
-                line.fill(Color.secondary.opacity(0.08))
-                Image(systemName: "speaker.wave.2.fill")
-                    .frame(width: 24).frame(maxHeight: .infinity)
-                    .background(line.fill(Color.accentColor.opacity(0.35)))
+            HStack(spacing: 6) {
+                zone(EdgeHUD.brightness(0).colors) { Image(systemName: "sun.max.fill") }.frame(width: 26)
+                Spacer()
+                zone(EdgeHUD.volume(0).colors) { Image(systemName: "speaker.wave.2.fill") }.frame(width: 26)
             }
         }
-        .font(.system(size: 11, weight: .semibold))
-        .padding(6)
-        .frame(width: 230, height: 140)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.secondary.opacity(0.35)))
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(.white)
+        .padding(8)
+        .frame(width: 290, height: 170)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(white: 0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.14)))
         .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
         .accessibilityHidden(true)
+    }
+
+    private func zone<V: View>(_ colors: [Color], @ViewBuilder _ label: () -> V) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return label()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(shape.fill(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom).opacity(0.35)))
+            .overlay(shape.strokeBorder(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom), lineWidth: 1))
     }
 }
 

@@ -21,7 +21,8 @@ final class IslandModel: ObservableObject {
     @Published var screenshot: Screenshot? // the screenshot you just took, shown in the island
     @Published var peek: Peek?             // the closed island grows for a moment to show this
     @Published var hovering = false        // pointer is on the notch, about to open
-    @Published var edge: EdgeHUD?          // a trackpad edge is in use: brightness, volume or its buttons
+    @Published var edge: EdgeHUD?          // a trackpad edge is in use: brightness, volume or its tools
+    @Published var recordingSince: Date?   // the screen is being recorded
 
     struct Peek: Equatable {
         let id = UUID()
@@ -97,7 +98,7 @@ final class IslandModel: ObservableObject {
 
     // MARK: Live activities, highest priority first
 
-    enum Activity: Equatable { case peek, screenshot, charging, phase(FocusTimer.Phase), focus, music, none }
+    enum Activity: Equatable { case peek, recording, screenshot, charging, phase(FocusTimer.Phase), focus, music, none }
 
 
     /// Settings preview uses this to show a specific live activity.
@@ -107,6 +108,7 @@ final class IslandModel: ObservableObject {
         if let forcedActivity { return forcedActivity }
         let s = settings.data
         if peek != nil { return .peek }
+        if recordingSince != nil { return .recording }
         if flash == .screenshot && screenshot != nil { return .screenshot }
         if flash == .charging && s.chargingActivity { return .charging }
         if case .phase(let p) = flash, s.focusActivity { return .phase(p) }
@@ -164,7 +166,7 @@ final class IslandModel: ObservableObject {
             return CGSize(width: w, height: h)
         }
         var w = notchSize.width + 2 * Self.topRadius.collapsed
-        if edge != nil { return CGSize(width: w + 2 * 60, height: notchSize.height + EdgeHUDView.drop) }
+        if edge != nil { return CGSize(width: w + 2 * EdgeHUDView.side, height: notchSize.height + EdgeHUDView.drop) }
         if let peek {
             // Grows below the notch, like a sneak peek.
             w += 2 * 92
@@ -298,6 +300,7 @@ final class NotchController {
     private var keyboardOpen = false        // opened with the shortcut: stays open until you close it
     private var hiddenForFullScreen = false
     private let edges = TrackpadEdges()
+    private let edgeTools = EdgeToolRunner()
     private lazy var stash = CornerStash(level: NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3))
 
     init() {
@@ -432,6 +435,7 @@ final class NotchController {
     }
 
     func willQuit() {
+        edgeTools.stopRecording()
         focus.prepareForQuit()
         if focusShortcutOn { ShortcutsRunner.run(settings.data.shortcutOnFocusEnd) }
     }
@@ -795,47 +799,26 @@ final class NotchController {
             }
             self.model.edge = hud
         }
-        edges.perform = { [weak self] action in
-            // After the slider view has gone.
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.perform(action) } }
+        edges.perform = { [weak self] tool in
+            // Once the buttons have left the notch, so they aren't in the picture.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { MainActor.assumeIsolated { self?.edgeTools.run(tool) } }
         }
+        edges.active = { [weak self] in self?.edgeTools.active ?? [] }
+        edgeTools.say = { [weak self] icon, tint, title, detail in
+            self?.peek(.init(icon: icon, tint: tint, title: title, subtitle: detail), seconds: 2.5)
+        }
+        edgeTools.recordingChanged = { [weak self] since in self?.model.recordingSince = since }
         settings.$data.sink { [weak self] d in
             MainActor.assumeIsolated {
                 guard let edges = self?.edges else { return }
                 edges.key = d.edgeKey
-                edges.actions = d.edgeButtons
+                edges.tools = d.edgeTools
                 edges.haptics = d.haptics
             }
         }.store(in: &bag)
         settings.$data.map(\.trackpadEdges).removeDuplicates().sink { [weak self] on in
             MainActor.assumeIsolated { self?.edges.setEnabled(on) }
         }.store(in: &bag)
-    }
-
-    private func perform(_ action: EdgeAction) {
-        switch action {
-        case .playPause: player.togglePlay()
-        case .next: player.next()
-        case .previous: player.previous()
-        case .mute:
-            let on = !SystemVolume.muted
-            SystemVolume.setMuted(on)
-            peek(.init(icon: on ? "speaker.slash.fill" : "speaker.wave.2.fill", title: on ? "Muted" : "Sound on"), seconds: 1.2)
-        case .screenshot:
-            // Once the buttons have left the notch, so they aren't in the picture.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
-                MainActor.assumeIsolated {
-                    if !ScreenshotWatcher.capture() {
-                        self?.peek(.init(icon: "camera.fill", tint: .orange, title: "Allow Screen Recording",
-                                         subtitle: "Then reopen Macustomize"), seconds: 4)
-                    }
-                }
-            }
-        case .missionControl: NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mission Control.app"))
-        case .island: toggleFromKeyboard()
-        case .focus: focus.toggle()
-        case .none: break
-        }
     }
 
     // MARK: Corner stash

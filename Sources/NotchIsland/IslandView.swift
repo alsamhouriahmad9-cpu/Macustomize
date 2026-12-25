@@ -41,7 +41,7 @@ struct IslandView: View {
         let size = model.size(player: player)
         let open = model.isOpen
         let tr = open ? IslandModel.topRadius.expanded : IslandModel.topRadius.collapsed
-        let br = open ? settings.data.cornerRadius : 12
+        let br = open ? settings.data.cornerRadius : model.edge != nil ? 28 : 12
         let shadowOn = open && settings.data.shadow
         let theme = Theme.named(settings.data.theme)
         let shape = NotchShape(topRadius: tr, bottomRadius: br)
@@ -83,6 +83,11 @@ struct IslandView: View {
                 .overlay {
                     if model.dropTargeted && open && model.dragKind == nil {
                         shape.stroke(theme.glow ?? .white, lineWidth: 2)
+                    }
+                }
+                .overlay {
+                    if let edge = model.edge {
+                        EdgeAura(shape: shape, colors: edge.colors).transition(.opacity)
                     }
                 }
                 .frame(width: size.width, height: size.height)
@@ -131,7 +136,7 @@ struct CollapsedView: View {
         let phaseColor = focus.phase.isBreak ? settings.breakColor : settings.focusColor
 
         if let edge = model.edge {
-            EdgeHUDView(hud: edge, notch: model.notchSize, accent: settings.accent(artwork: player.accent))
+            EdgeHUDView(hud: edge, notch: model.notchSize)
         } else if activity == .peek, let peek = model.peek {
             PeekView(peek: peek, notch: model.notchSize)
                 .id(peek.id.uuidString)
@@ -139,6 +144,9 @@ struct CollapsedView: View {
         HStack(spacing: 0) {
             Group {
                 switch activity {
+                case .recording:
+                    Circle().fill(.red).frame(width: 10, height: 10)
+                        .shadow(color: .red.opacity(0.9), radius: 5)
                 case .screenshot:
                     if let shot = model.screenshot {
                         Image(nsImage: shot.image)
@@ -168,6 +176,11 @@ struct CollapsedView: View {
 
             Group {
                 switch activity {
+                case .recording:
+                    Text(model.recordingSince ?? Date(), style: .timer)
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
                 case .screenshot:
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 14, weight: .semibold))
@@ -848,17 +861,9 @@ struct SplitSwitch: View {
     }
     let halves: [Half]
 
-    /// The apps' own icons, read once from the installed apps.
-    private static var icons: [String: NSImage] = [:]
+    /// The app's own icon, or nil if it isn't installed.
     private static func icon(_ id: String) -> NSImage? {
-        if let i = icons[id] { return i }
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
-        // The icon file itself: the system's version comes tinted when the Mac's icon style is.
-        let name = Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleIconFile") as? String ?? ""
-        let file = url.appendingPathComponent("Contents/Resources/" + (name.hasSuffix(".icns") ? name : name + ".icns"))
-        let i = NSImage(contentsOf: file) ?? NSWorkspace.shared.icon(forFile: url.path)
-        icons[id] = i
-        return i
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map(AppIcon.of)
     }
 
     var body: some View {

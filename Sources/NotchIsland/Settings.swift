@@ -165,7 +165,7 @@ struct SettingsData: Codable, Equatable {
     // Trackpad edges: hold a key, then slide or tap the edges
     var trackpadEdges = true
     var edgeKey = EdgeKey.rightCommand
-    var edgeButtons: [EdgeAction] = [.screenshot, .playPause, .island]   // left, middle, right
+    var edgeTools = EdgeTool.standard   // along the top edge, left to right
 
     // Live activities (shown around the closed notch)
     var musicActivity = true

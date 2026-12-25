@@ -1,0 +1,172 @@
+import SwiftUI
+
+/// What the notch shows while an edge is in use.
+enum EdgeHUD: Equatable {
+    case brightness(Int), volume(Int) // percent
+    case unavailable(String)
+    case buttons([EdgeTool], selected: Int, active: Set<EdgeAction>)
+
+    /// The light it gives off.
+    var colors: [Color] {
+        switch self {
+        case .brightness: return [Color(red: 1, green: 0.86, blue: 0.45), Color(red: 1, green: 0.45, blue: 0.55), Color(red: 0.65, green: 0.35, blue: 1)]
+        case .volume: return [Color(red: 0.3, green: 1, blue: 0.88), Color(red: 0.25, green: 0.6, blue: 1), Color(red: 0.6, green: 0.35, blue: 1)]
+        case .unavailable: return [.white.opacity(0.35), .white.opacity(0.2)]
+        case .buttons(let t, let i, _): return t.indices.contains(i) ? t[i].action.colors : []
+        }
+    }
+}
+
+/// Light running around the edge of the notch, fading out toward the top of the screen.
+struct EdgeAura<S: Shape>: View {
+    let shape: S
+    let colors: [Color]
+
+    var body: some View {
+        let light = LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
+        ZStack {
+            shape.fill(RadialGradient(colors: [(colors.last ?? .clear).opacity(0.28), .clear], center: .bottom, startRadius: 0, endRadius: 170))
+            shape.stroke(light, lineWidth: 5).blur(radius: 7).opacity(0.75)
+            shape.stroke(light, lineWidth: 1.2)
+        }
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0.12), .init(color: .black, location: 0.75)],
+                             startPoint: .top, endPoint: .bottom).padding(-20))
+        .allowsHitTesting(false)
+    }
+}
+
+struct EdgeHUDView: View {
+    let hud: EdgeHUD
+    let notch: CGSize
+    /// How far it grows below the notch, and on each side of it.
+    static let drop: CGFloat = 70, side: CGFloat = 78
+
+    var body: some View {
+        Group {
+            switch hud {
+            case .brightness(let p): level(p, icon: p == 0 ? "sun.min" : "sun.max.fill", name: "Brightness")
+            case .volume(let p):
+                level(p, icon: p == 0 ? "speaker.slash.fill" : p < 34 ? "speaker.wave.1.fill" : p < 67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill", name: "Volume")
+            case .unavailable(let why):
+                Text(why).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.7))
+                    .padding(.top, notch.height).frame(maxHeight: .infinity)
+            case .buttons(let tools, let selected, let active): buttons(tools, selected, active)
+            }
+        }
+    }
+
+    // MARK: Sliders
+
+    private func level(_ percent: Int, icon: String, name: String) -> some View {
+        VStack(spacing: 0) {
+            // Beside the camera: what it is, and how much.
+            HStack {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(LinearGradient(colors: hud.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 26, alignment: .leading)
+                Spacer()
+                Text("\(percent)")
+                    .font(.system(size: 19, weight: .light, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white)
+            }
+            .frame(height: notch.height)
+            Ticks(percent: percent, colors: hud.colors)
+                .frame(height: 34)
+                .padding(.top, 8)
+            Text(name.uppercased())
+                .font(.system(size: 8, weight: .semibold)).kerning(2.4)
+                .foregroundStyle(.white.opacity(0.45))
+                .padding(.top, 5)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name), \(percent) percent")
+    }
+
+    /// A row of thin lights: lit up to the level, rising like a wave where your finger is.
+    private struct Ticks: View {
+        let percent: Int
+        let colors: [Color]
+
+        var body: some View {
+            Canvas { ctx, size in
+                let n = 51
+                let gap = (size.width - 3) / CGFloat(n - 1)
+                let head = CGFloat(percent) / 100
+                var lit = Path(), dim = Path()
+                for i in 0..<n {
+                    let at = CGFloat(i) / CGFloat(n - 1)
+                    let near = exp(-pow((at - head) / 0.055, 2))
+                    let h = 9 + (size.height - 9) * near
+                    let bar = Path(roundedRect: CGRect(x: CGFloat(i) * gap, y: (size.height - h) / 2, width: 3, height: h), cornerRadius: 1.5)
+                    if at <= head + 0.001, percent > 0 { lit.addPath(bar) } else { dim.addPath(bar) }
+                }
+                ctx.fill(dim, with: .color(.white.opacity(0.16)))
+                let light = GraphicsContext.Shading.linearGradient(Gradient(colors: colors), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
+                ctx.drawLayer { glow in
+                    glow.addFilter(.blur(radius: 5))
+                    glow.opacity = 0.8
+                    glow.fill(lit, with: light)
+                }
+                ctx.fill(lit, with: light)
+            }
+        }
+    }
+
+    // MARK: Buttons
+
+    private func buttons(_ tools: [EdgeTool], _ selected: Int, _ active: Set<EdgeAction>) -> some View {
+        VStack(spacing: 7) {
+            HStack(spacing: 8) {
+                ForEach(Array(tools.enumerated()), id: \.offset) { i, tool in
+                    tile(tool, on: i == selected, active: active.contains(tool.action))
+                }
+            }
+            Text(tools.indices.contains(selected) ? name(tools[selected], active) : "")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.85))
+                .lineLimit(1)
+        }
+        .padding(.top, notch.height + 5)
+        .padding(.horizontal, 18)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: selected)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tools.indices.contains(selected) ? name(tools[selected], active) : "")
+    }
+
+    private func name(_ tool: EdgeTool, _ active: Set<EdgeAction>) -> String {
+        guard active.contains(tool.action) else { return tool.title }
+        return tool.action == .record ? "Stop recording" : "Let the Mac sleep"
+    }
+
+    private func tile(_ tool: EdgeTool, on: Bool, active: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let light = LinearGradient(colors: tool.action.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+        return Group {
+            if let icon = tool.appIcon {
+                Image(nsImage: icon).resizable().frame(width: 26, height: 26)
+            } else {
+                Image(systemName: active && tool.action == .record ? "stop.fill" : tool.action.icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(light))
+            }
+        }
+        .frame(maxWidth: .infinity).frame(height: 36)
+        .background {
+            if on {
+                shape.fill(light).shadow(color: (tool.action.colors.last ?? .clear).opacity(0.9), radius: 9)
+            } else {
+                shape.fill(LinearGradient(colors: [.white.opacity(0.13), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom))
+            }
+        }
+        .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(on ? 0.6 : 0.22), .white.opacity(0.04)],
+                                                   startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+        .overlay(alignment: .topTrailing) {
+            if active { Circle().fill(tool.action.colors[0]).frame(width: 5, height: 5).padding(5) }
+        }
+        .scaleEffect(on ? 1.06 : 1)
+    }
+}

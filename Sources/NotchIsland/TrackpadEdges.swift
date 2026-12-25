@@ -11,45 +11,6 @@ enum EdgeKey: String, Codable, CaseIterable {
     var title: String { switch self { case .leftCommand: return "Left ⌘"; case .rightCommand: return "Right ⌘"; case .rightOption: return "Right ⌥"; case .fn: return "fn / 🌐" } }
 }
 
-/// What a button along the trackpad's top edge does.
-enum EdgeAction: String, Codable, CaseIterable, Identifiable {
-    case playPause, next, previous, mute, screenshot, missionControl, island, focus, none
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .playPause: return "Play / pause"
-        case .next: return "Next song"
-        case .previous: return "Previous song"
-        case .mute: return "Mute"
-        case .screenshot: return "Screenshot"
-        case .missionControl: return "Mission Control"
-        case .island: return "Open the island"
-        case .focus: return "Start / pause focus"
-        case .none: return "Nothing"
-        }
-    }
-    var icon: String {
-        switch self {
-        case .playPause: return "playpause.fill"
-        case .next: return "forward.fill"
-        case .previous: return "backward.fill"
-        case .mute: return "speaker.slash.fill"
-        case .screenshot: return "camera.fill"
-        case .missionControl: return "rectangle.3.group.fill"
-        case .island: return "macwindow"
-        case .focus: return "timer"
-        case .none: return "minus"
-        }
-    }
-}
-
-/// What the notch shows while an edge is in use.
-enum EdgeHUD: Equatable {
-    case brightness(Int), volume(Int) // percent
-    case unavailable(String)
-    case buttons([EdgeAction], selected: Int)
-}
-
 // MARK: - Trackpad touches
 
 /// Raw finger positions from the trackpad (MultitouchSupport, a private Apple framework). It runs only
@@ -183,12 +144,14 @@ enum SystemVolume {
 // MARK: - The edges
 
 /// Hold a key and the trackpad's edges become controls: slide the left edge for brightness, the right
-/// edge for volume, tap the top edge for three buttons you choose. Let go and it's a normal trackpad.
+/// edge for volume, tap the top edge for tools you choose. Let go and it's a normal trackpad.
 @MainActor
 final class TrackpadEdges {
     var show: ((EdgeHUD?) -> Void)?
-    var perform: ((EdgeAction) -> Void)?
-    var actions: [EdgeAction] = []
+    var perform: ((EdgeTool) -> Void)?
+    var tools: [EdgeTool] = []
+    /// Tools that are switched on right now.
+    var active: () -> Set<EdgeAction> = { [] }
     var haptics = true
     var key = EdgeKey.rightCommand { didSet { if key != oldValue { release() } } }
 
@@ -268,10 +231,10 @@ final class TrackpadEdges {
 
     private func landed(_ f: Touchpad.Finger) {
         if f.y > Self.top {
-            guard actions.contains(where: { $0 != .none }) else { return }
-            let i = min(2, max(0, Int(f.x * 3)))
+            guard tools.contains(where: { $0.action != .none }) else { return }
+            let i = button(at: f.x)
             use = .buttons(selected: i, since: Date())
-            show?(.buttons(actions, selected: i))
+            show?(.buttons(tools, selected: i, active: active()))
             tick()
             freezePointer()
         } else if f.x < Self.side || f.x > 1 - Self.side {
@@ -282,6 +245,8 @@ final class TrackpadEdges {
         }
         finger = f.id
     }
+
+    private func button(at x: Float) -> Int { min(tools.count - 1, max(0, Int(x * Float(tools.count)))) }
 
     private func moved(_ f: Touchpad.Finger) {
         holdPointer()
@@ -313,10 +278,10 @@ final class TrackpadEdges {
                 show?(nil)
                 return
             }
-            let i = min(2, max(0, Int(f.x * 3)))
+            let i = button(at: f.x)
             if i != selected {
                 use = .buttons(selected: i, since: since)
-                show?(.buttons(actions, selected: i))
+                show?(.buttons(tools, selected: i, active: active()))
                 tick()
             }
         case .ignored:
@@ -325,7 +290,7 @@ final class TrackpadEdges {
     }
 
     private func lifted() {
-        if case .buttons(let i, _) = use, actions.indices.contains(i), actions[i] != .none { perform?(actions[i]) }
+        if case .buttons(let i, _) = use, tools.indices.contains(i), tools[i].action != .none { perform?(tools[i]) }
         endTouch()
     }
 
@@ -378,71 +343,5 @@ final class TrackpadEdges {
         let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.shield?.orderOut(nil) } }
         shieldHide = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: w)
-    }
-}
-
-// MARK: - In the notch
-
-struct EdgeHUDView: View {
-    let hud: EdgeHUD
-    let notch: CGSize
-    let accent: Color
-    static let drop: CGFloat = 40 // how far it grows below the notch
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Color.clear.frame(height: notch.height)
-            Group {
-                switch hud {
-                case .brightness(let p):
-                    bar(p, low: "sun.min.fill", high: "sun.max.fill", name: "Brightness")
-                case .volume(let p):
-                    bar(p, low: p == 0 ? "speaker.slash.fill" : "speaker.fill", high: "speaker.wave.3.fill", name: "Volume")
-                case .unavailable(let why):
-                    Text(why).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                case .buttons(let actions, let selected):
-                    HStack(spacing: 6) {
-                        ForEach(Array(actions.enumerated()), id: \.offset) { i, a in
-                            Image(systemName: a.icon)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(i == selected ? Color.black : .white.opacity(0.7))
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 26)
-                                .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .fill(i == selected ? accent : .white.opacity(0.1)))
-                        }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(actions.indices.contains(selected) ? actions[selected].title : "")
-                }
-            }
-            .padding(.horizontal, 16)
-            .frame(height: Self.drop - 6)
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func bar(_ percent: Int, low: String, high: String, name: String) -> some View {
-        HStack(spacing: 9) {
-            Image(systemName: low).frame(width: 16)
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.16))
-                    Capsule().fill(accent)
-                        .frame(width: percent == 0 ? 0 : max(8, g.size.width * CGFloat(percent) / 100))
-                        .shadow(color: accent.opacity(0.6), radius: 5)
-                }
-            }
-            .frame(height: 8)
-            Image(systemName: high).frame(width: 18)
-            Text("\(percent)")
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.white)
-                .frame(width: 26, alignment: .trailing)
-        }
-        .font(.system(size: 11, weight: .semibold))
-        .foregroundStyle(.white.opacity(0.65))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name), \(percent) percent")
     }
 }
